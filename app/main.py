@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Upl
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app import db, rag
+from app import compliance, db, rag, webhooks
 from app.config import settings
 from pypdf.errors import PdfReadError
 
@@ -26,6 +26,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.init_db()
+    webhooks.resume_pending()
     yield
 
 
@@ -41,6 +42,7 @@ def require_api_key(request: Request, x_api_key: str | None = Header(None)) -> N
 
 
 app = FastAPI(title="Legal RAG Assistant", lifespan=lifespan, dependencies=[Depends(require_api_key)])
+app.include_router(webhooks.router)
 
 
 @app.exception_handler(openai.APIError)
@@ -98,7 +100,12 @@ def upload_document(file: UploadFile):
             shutil.copyfileobj(file.file, out)
         try:
             with db.connect() as conn:
-                return ingest_file(conn, path, file.filename)
+                result = ingest_file(conn, path, file.filename)
+                webhooks.emit(conn, "document.indexed", {
+                    "document_id": result["document_id"], "filename": result["filename"],
+                    "chunk_count": result["chunks"], "language_script": result["language_script"],
+                })
+                return result
         except DuplicateDocumentError as e:
             raise HTTPException(409, str(e))
         except (ValueError, PdfReadError) as e:
@@ -118,8 +125,23 @@ def list_documents():
 @app.delete("/documents/{document_id}", status_code=204)
 def delete_document(document_id: int):
     with db.connect() as conn:
-        if conn.execute("DELETE FROM documents WHERE id = %s", (document_id,)).rowcount == 0:
+        row = conn.execute("DELETE FROM documents WHERE id = %s RETURNING filename", (document_id,)).fetchone()
+        if row is None:
             raise HTTPException(404, "Document not found")
+        webhooks.emit(conn, "document.deleted", {"document_id": document_id, "filename": row[0]})
+
+
+@app.post("/documents/{document_id}/audit")
+def audit_document(document_id: int):
+    """Extract the contract's key terms with the LLM and check them against the Labour Law."""
+    with db.connect() as conn:
+        try:
+            result = compliance.audit(conn, document_id)
+        except ValueError as e:
+            raise HTTPException(502, str(e))
+    if result is None:
+        raise HTTPException(404, "Document not found")
+    return result
 
 
 @app.get("/search")
@@ -137,4 +159,12 @@ def search_chunks(
 @app.post("/ask")
 def ask(request: AskRequest):
     with db.connect() as conn:
-        return rag.answer(conn, request.question, request.k, request.mode, request.documents or None)
+        result = rag.answer(conn, request.question, request.k, request.mode, request.documents or None)
+        if not result["answered"]:
+            # Lets n8n route unanswered questions to a person without polling.
+            webhooks.emit(conn, "answer.flagged", {
+                "question": request.question, "answer": result["answer"], "documents": request.documents or [],
+                "mode": request.mode,
+                "sources": [{k: s[k] for k in ("n", "source", "score", "text")} for s in result["sources"]],
+            })
+        return result

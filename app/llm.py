@@ -156,10 +156,12 @@ def embed_query(conn, text: str) -> np.ndarray:
     return vectors[0]
 
 
-def chat(messages: list[dict], model: str | None = None) -> tuple[str, dict]:
+def chat(messages: list[dict], model: str | None = None, **options) -> tuple[str, dict]:
+    """`options` go to the API as they are, e.g. response_format={"type": "json_object"}."""
     response = _within_quota(
         chat_limiter, 1, "Chat",
-        lambda: get_client().chat.completions.create(model=model or settings.chat_model, messages=messages, temperature=0),
+        lambda: get_client().chat.completions.create(
+            model=model or settings.chat_model, messages=messages, temperature=0, **options),
     )
     usage = {
         "prompt_tokens": _tokens(response.usage, "prompt_tokens"),

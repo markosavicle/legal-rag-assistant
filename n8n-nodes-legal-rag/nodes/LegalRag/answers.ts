@@ -57,6 +57,26 @@ export function formatCitations(citations: Array<{ n: number; source: string; te
 		.join('\n');
 }
 
+export interface AuditResponse {
+	document_id: number;
+	filename: string;
+	extracted: Record<string, unknown>;
+	violations: Array<Record<string, unknown>>;
+	has_violations: boolean;
+}
+
+/** Audit result with the verdict first, so an IF node can branch on has_violations directly. */
+export function shapeAudit(audit: AuditResponse) {
+	return {
+		document_id: audit.document_id,
+		filename: audit.filename,
+		has_violations: audit.has_violations,
+		violations_count: audit.violations.length,
+		violations: audit.violations,
+		extracted: audit.extracted,
+	};
+}
+
 /** The id from the API's 409 message "...already indexed as 'x.pdf' (document 3)." */
 export function duplicateDocumentId(detail: string): number | null {
 	const match = /\(document (\d+)\)/.exec(detail);

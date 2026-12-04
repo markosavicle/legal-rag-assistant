@@ -8,7 +8,14 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
-import { duplicateDocumentId, formatCitations, simplifyAnswer, type AskResponse } from './answers';
+import {
+	duplicateDocumentId,
+	formatCitations,
+	shapeAudit,
+	simplifyAnswer,
+	type AskResponse,
+	type AuditResponse,
+} from './answers';
 import {
 	documentFields,
 	operationProperties,
@@ -83,6 +90,10 @@ export class LegalRag implements INodeType {
 					const documentId = Number(this.getNodeParameter('documentId', i));
 					await legalRagRequest.call(this, 'DELETE', `/documents/${documentId}`);
 					results.push({ deleted: true, documentId });
+				} else if (resource === 'document' && operation === 'audit') {
+					const documentId = Number(this.getNodeParameter('documentId', i));
+					const audit = (await legalRagRequest.call(this, 'POST', `/documents/${documentId}/audit`)) as AuditResponse;
+					results.push(shapeAudit(audit));
 				} else {
 					throw new NodeOperationError(this.getNode(), `Unsupported operation "${operation}" for "${resource}"`, {
 						itemIndex: i,

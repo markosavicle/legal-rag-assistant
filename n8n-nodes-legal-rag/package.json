@@ -1,7 +1,7 @@
 {
 	"name": "n8n-nodes-legal-rag",
-	"version": "0.1.0",
-	"description": "n8n node for Legal RAG Assistant: answer questions about laws and contracts with cited passages, search passages, and manage indexed documents.",
+	"version": "0.2.0",
+	"description": "n8n nodes for Legal RAG Assistant: answer questions about laws and contracts with cited passages, audit contracts against the Labour Law, manage indexed documents, and trigger workflows on signed webhook events.",
 	"license": "MIT",
 	"homepage": "https://github.com/markosavicle/legal-rag-assistant/tree/main/n8n-nodes-legal-rag",
 	"keywords": [
@@ -42,7 +42,8 @@
 			"dist/credentials/LegalRagApi.credentials.js"
 		],
 		"nodes": [
-			"dist/nodes/LegalRag/LegalRag.node.js"
+			"dist/nodes/LegalRag/LegalRag.node.js",
+			"dist/nodes/LegalRag/LegalRagTrigger.node.js"
 		]
 	},
 	"devDependencies": {

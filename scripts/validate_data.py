@@ -22,6 +22,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from app import db
+from app.compliance import DATE_FIELDS, check
 from app.config import settings
 from app.stemmer import stem_text
 from app.text import for_search
@@ -84,32 +85,21 @@ _ANY_DATE = re.compile(r"(?<![\d.])(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})\b")
 _WORD_NUMBERS = {"jedan": 1, "jednog": 1, "dva": 2, "dve": 2, "tri": 3, "četiri": 4, "pet": 5, "šest": 6,
                  "sedam": 7, "osam": 8, "devet": 9, "deset": 10, "jedanaest": 11, "dvanaest": 12}
 
+# Field names match the audit endpoint's; the Labour Law rules live in app/compliance.py.
+# start_date is when work starts, or for an annex when it takes effect.
 FIELDS = {
-    "signed": rf"Zaključen dana {DATE}",
-    "start": rf"počinje sa radom {DATE}",
-    "effective": rf"(?:Počev od|stupa na snagu) {DATE}",
-    "base_contract": rf"menja se Ugovor o radu zaključen\D*?dana {DATE}",
-    "employer": r"Poslodavca:\s*([^,\n]+)",
-    "pib": r"\bPIB\s*(\d+)",
-    "employee": r"Zaposlen(?:a|og|i|e):\s*(.+?)\s+iz\b",
+    "signing_date": rf"Zaključen dana {DATE}",
+    "start_date": rf"(?:počinje sa radom|Počev od|stupa na snagu) {DATE}",
+    "amends_contract_date": rf"menja se Ugovor o radu zaključen\D*?dana {DATE}",
+    "employer_name": r"Poslodavca:\s*([^,\n]+)",
+    "employer_pib": r"\bPIB\s*(\d+)",
+    "employee_name": r"Zaposlen(?:a|og|i|e):\s*(.+?)\s+iz\b",
     "position": r"radnog mesta\s+([^.\n]+)",
-    "salary": r"zarada[^.]*?iznosi\s+([\d.]+,\d{2})\s+dinara",
-    "leave_days": r"godišnji odmor u trajanju od (\d+) radn",
+    "gross_salary": r"zarada[^.]*?iznosi\s+([\d.]+,\d{2})\s+dinara",
+    "annual_leave_days": r"godišnji odmor u trajanju od (\d+) radn",
     "probation_months": r"probni rad u trajanju od (\w+) mesec",
     "fixed_term_months": r"na određeno vreme od (\w+) mesec",
-    "notice_days": r"Otkazni rok u slučaju otkaza od strane Zaposlen\w*\s+iznosi (\d+) dana",
-}
-REQUIRED = {
-    "contract": ("signed", "start", "employer", "pib", "employee", "position", "salary"),
-    "annex": ("signed", "effective", "base_contract", "employer", "pib", "employee"),
-}
-# Zakon o radu: probni rad najduže šest meseci (čl. 36), određeno vreme najduže 24 meseca (čl. 37),
-# godišnji odmor najmanje 20 radnih dana (čl. 69), otkazni rok zaposlenog najviše 30 dana (čl. 178).
-LEGAL_LIMITS = {
-    "probation_months": (None, 6, "probation longer than the legal maximum of 6 months (čl. 36)"),
-    "fixed_term_months": (None, 24, "fixed-term contract longer than the legal maximum of 24 months (čl. 37)"),
-    "leave_days": (20, None, "annual leave below the legal minimum of 20 working days (čl. 69)"),
-    "notice_days": (15, 30, "employee notice period outside the legal 15-30 days (čl. 178)"),
+    "notice_period_days": r"Otkazni rok u slučaju otkaza od strane Zaposlen\w*\s+iznosi (\d+) dana",
 }
 
 
@@ -143,10 +133,12 @@ def extract_fields(text: str) -> dict:
         m = re.search(pattern, text, re.IGNORECASE)
         if not m:
             continue
-        if name in ("signed", "start", "effective", "base_contract"):
+        if name in DATE_FIELDS:
             found[name] = parse_date(m.groups()) or f"invalid:{'.'.join(m.groups())}"
         elif name.endswith(("_days", "_months")):
             found[name] = _number(m.group(1))
+        elif name == "gross_salary":
+            found[name] = float(m.group(1).replace(".", "").replace(",", "."))
         else:
             found[name] = m.group(1).strip()
     return found
@@ -163,30 +155,8 @@ def invalid_dates(filename: str, text: str) -> list[Finding]:
 
 
 def contract_findings(filename: str, kind: str, fields: dict, uploaded: date) -> list[Finding]:
-    """Missing fields, date order and legal limits for one contract or annex."""
-    out = []
-    missing = [f for f in REQUIRED[kind] if f not in fields]
-    if missing:
-        out.append(Finding("missing_contract_field", "error", f"{filename}: no {', '.join(missing)} found"))
-    if "pib" in fields and not re.fullmatch(r"\d{9}", fields["pib"]):
-        out.append(Finding("invalid_pib", "error", f"{filename}: PIB {fields['pib']} is not 9 digits"))
-    dates = {k: v for k, v in fields.items() if isinstance(v, date)}
-    signed = dates.get("signed")
-    for name, later in (("start", dates.get("start")), ("effective", dates.get("effective"))):
-        if signed and later and later < signed:
-            out.append(Finding("date_order", "error", f"{filename}: {name} date {later} is before the signing date {signed}"))
-    if signed and dates.get("start") and (dates["start"] - signed).days > 366:
-        out.append(Finding("date_order", "warning", f"{filename}: work starts more than a year after signing"))
-    if signed and signed > uploaded:
-        out.append(Finding("date_order", "warning", f"{filename}: signed on {signed}, after it was uploaded ({uploaded})"))
-    for name in ("signed", "start", "effective", "base_contract"):
-        if str(fields.get(name, "")).startswith("invalid:"):
-            out.append(Finding("invalid_date", "error", f"{filename}: {name} date {fields[name][8:]} does not exist"))
-    for name, (low, high, message) in LEGAL_LIMITS.items():
-        value = fields.get(name)
-        if value is not None and ((low is not None and value < low) or (high is not None and value > high)):
-            out.append(Finding("conflicts_with_law", "error", f"{filename}: {message}; the document says {value}"))
-    return out
+    """Missing fields, date order and legal limits for one contract or annex (rules in app/compliance.py)."""
+    return [Finding(v.code, v.severity, f"{filename}: {v.message}") for v in check(kind, fields, uploaded)]
 
 
 def cross_document_findings(docs: list[dict]) -> list[Finding]:
@@ -196,25 +166,25 @@ def cross_document_findings(docs: list[dict]) -> list[Finding]:
     contracts = [d for d in docs if d["kind"] == "contract"]
     for annex in (d for d in docs if d["kind"] == "annex"):
         f = annex["fields"]
-        same_employee = [c for c in contracts if c["fields"].get("employee") == f.get("employee")]
+        same_employee = [c for c in contracts if c["fields"].get("employee_name") == f.get("employee_name")]
         if not same_employee:
             out.append(Finding("annex_without_contract", "warning",
-                               f"{annex['filename']}: no indexed contract for {f.get('employee')}"))
+                               f"{annex['filename']}: no indexed contract for {f.get('employee_name')}"))
             continue
         for contract in same_employee:
-            base, signed = f.get("base_contract"), contract["fields"].get("signed")
+            base, signed = f.get("amends_contract_date"), contract["fields"].get("signing_date")
             if isinstance(base, date) and isinstance(signed, date) and base != signed:
                 out.append(Finding("annex_date_mismatch", "error",
                                    f"{annex['filename']}: amends the contract of {base}, but {contract['filename']} "
                                    f"was signed on {signed}"))
-            annex_signed = f.get("signed")
+            annex_signed = f.get("signing_date")
             if isinstance(annex_signed, date) and isinstance(signed, date) and annex_signed < signed:
                 out.append(Finding("date_order", "error",
                                    f"{annex['filename']}: signed on {annex_signed}, before the contract it amends ({signed})"))
     pibs: dict[str, set] = {}
     for d in docs:
-        if d["fields"].get("employer") and d["fields"].get("pib"):
-            pibs.setdefault(d["fields"]["employer"], set()).add(d["fields"]["pib"])
+        if d["fields"].get("employer_name") and d["fields"].get("employer_pib"):
+            pibs.setdefault(d["fields"]["employer_name"], set()).add(d["fields"]["employer_pib"])
     for employer, values in pibs.items():
         if len(values) > 1:
             out.append(Finding("inconsistent_pib", "error", f"{employer} appears with different PIBs: {sorted(values)}"))

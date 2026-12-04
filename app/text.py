@@ -21,6 +21,15 @@ for cyr, lat in zip(_CYRILLIC, _LATIN):
 _FOOTNOTE_MARKS = re.compile(r"\*+")
 
 
+_CYRILLIC_LETTER = re.compile(r"[Ѐ-ӿ]")
+_LATIN_LETTER = re.compile(r"[A-Za-zÀ-ž]")
+
+
+def script(text: str) -> str:
+    """'cyrillic' or 'latin': whichever script most of the letters are in."""
+    return "cyrillic" if len(_CYRILLIC_LETTER.findall(text)) > len(_LATIN_LETTER.findall(text)) else "latin"
+
+
 def to_latin(text: str) -> str:
     return text.translate(_TABLE)
 

@@ -35,11 +35,11 @@ def test_document_type():
 
 def test_extract_contract_fields():
     fields = extract_fields(ANA)
-    assert fields["signed"] == date(2026, 3, 15) and fields["start"] == date(2026, 4, 1)
-    assert fields["employer"] == "Primer Softver d.o.o." and fields["pib"] == "100000001"
-    assert fields["employee"] == "Ana Jović" and fields["position"] == "Backend developer"
-    assert fields["salary"] == "180.000,00" and fields["leave_days"] == 22
-    assert fields["probation_months"] == 3 and fields["notice_days"] == 30
+    assert fields["signing_date"] == date(2026, 3, 15) and fields["start_date"] == date(2026, 4, 1)
+    assert fields["employer_name"] == "Primer Softver d.o.o." and fields["employer_pib"] == "100000001"
+    assert fields["employee_name"] == "Ana Jović" and fields["position"] == "Backend developer"
+    assert fields["gross_salary"] == 180000.0 and fields["annual_leave_days"] == 22
+    assert fields["probation_months"] == 3 and fields["notice_period_days"] == 30
 
 
 def test_valid_contract_has_no_findings():
