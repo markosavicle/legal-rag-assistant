@@ -1,0 +1,229 @@
+{
+  "name": "Legal RAG: document indexed → Labour Law audit → Slack + audit log",
+  "nodes": [
+    {
+      "id": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7b01",
+      "name": "Document indexed",
+      "type": "n8n-nodes-legal-rag.legalRagTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7c01",
+      "parameters": {
+        "events": [
+          "document.indexed"
+        ]
+      },
+      "credentials": {
+        "legalRagApi": {
+          "id": "",
+          "name": "Legal RAG API"
+        }
+      }
+    },
+    {
+      "id": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7b02",
+      "name": "Audit contract",
+      "type": "n8n-nodes-legal-rag.legalRag",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "document",
+        "operation": "audit",
+        "documentId": "={{ $json.data.document_id }}"
+      },
+      "credentials": {
+        "legalRagApi": {
+          "id": "",
+          "name": "Legal RAG API"
+        }
+      }
+    },
+    {
+      "id": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7b03",
+      "name": "Breaks the law?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        480,
+        -120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7d01",
+              "leftValue": "={{ $json.has_violations }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7b04",
+      "name": "Alert #legal-compliance",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        720,
+        -120
+      ],
+      "webhookId": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7c02",
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#legal-compliance"
+        },
+        "text": "=:rotating_light: *{{ $json.filename }}* ({{ $json.extracted.document_type }}) does not comply with the Labour Law: {{ $json.violations_count }} finding(s)\nEmployer: {{ $json.extracted.employer_name || 'not found' }} · Employee: {{ $json.extracted.employee_name || 'not found' }}\n\n{{ $json.violations.map(v => '• ' + v.message + (v.law_reference ? ' (' + v.law_reference + ')' : '')).join('\\n') }}\n\nFix the document with the employer before it is signed or applied.",
+        "otherOptions": {}
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack"
+        }
+      }
+    },
+    {
+      "id": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7b05",
+      "name": "Audit log row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// One row per audited document, compliant or not, so the sheet is the audit trail.\nreturn $input.all().map(({ json: a }) => ({\n  json: {\n    auditedAt: $now.toISO(),\n    documentId: a.document_id,\n    file: a.filename,\n    documentType: a.extracted.document_type,\n    employer: a.extracted.employer_name ?? '',\n    employee: a.extracted.employee_name ?? '',\n    hasViolations: a.has_violations,\n    violations: a.violations_count,\n    findings: a.violations.map((v) => `${v.field}: ${v.message}`).join('; '),\n  },\n}));"
+      }
+    },
+    {
+      "id": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7b06",
+      "name": "Append to audit log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        720,
+        120
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Audit log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "id": "b52d3f85-8c2a-4e0d-9344-3d4e5f6a7b07",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -460
+      ],
+      "parameters": {
+        "width": 840,
+        "height": 280,
+        "content": "## Event-driven contract audit\nEvery document indexed by Legal RAG (from the web app, the API or another workflow) is audited against the Labour Law the moment it lands. No polling: the API calls this workflow with a signed webhook.\n\n- **Breaks the law** (leave under 20 days, probation over 6 months, fixed term over 24 months, notice outside 15-30 days, impossible dates, missing parties or PIB) → `#legal-compliance` gets every finding with its article.\n- **Every audit** → one row in the `Audit log` sheet.\n\nThe thresholds are the law, so they live in the API (`app/compliance.py`), not here. Channel, sheet and message are yours to change."
+      }
+    }
+  ],
+  "connections": {
+    "Document indexed": {
+      "main": [
+        [
+          {
+            "node": "Audit contract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit contract": {
+      "main": [
+        [
+          {
+            "node": "Breaks the law?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Audit log row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Breaks the law?": {
+      "main": [
+        [
+          {
+            "node": "Alert #legal-compliance",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Audit log row": {
+      "main": [
+        [
+          {
+            "node": "Append to audit log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
