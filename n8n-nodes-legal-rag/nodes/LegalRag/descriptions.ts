@@ -76,6 +76,13 @@ export const operationProperties: INodeProperties[] = [
 		noDataExpression: true,
 		displayOptions: { show: { resource: ['document'] } },
 		options: [
+			{
+				name: 'Audit Contract',
+				value: 'audit',
+				description:
+					'Extract a contract or annex’s key terms and check them against the Labour Law (leave, probation, fixed term, notice, dates, mandatory fields)',
+				action: 'Audit a contract',
+			},
 			{ name: 'Delete', value: 'delete', description: 'Remove a document and its passages', action: 'Delete a document' },
 			{ name: 'Get Many', value: 'getAll', description: 'List indexed documents', action: 'Get many documents' },
 			{
@@ -202,7 +209,7 @@ export const documentFields: INodeProperties[] = [
 		default: '',
 		description:
 			'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
-		displayOptions: { show: { resource: ['document'], operation: ['delete'] } },
+		displayOptions: { show: { resource: ['document'], operation: ['audit', 'delete'] } },
 	},
 	{
 		displayName: 'Return All',

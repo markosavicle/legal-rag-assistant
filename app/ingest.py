@@ -9,7 +9,7 @@ from app import llm
 from app.chunking import chunk_document, normalize
 from app.config import settings
 from app.stemmer import stem_text
-from app.text import for_search
+from app.text import for_search, script
 
 SUPPORTED = {".pdf", ".docx", ".txt", ".md"}
 
@@ -83,6 +83,7 @@ def ingest_file(conn, path: Path, filename: str | None = None) -> dict:
         "document_id": document_id,
         "filename": filename,
         "chunks": len(chunks),
+        "language_script": script(text),
         "embeddings_cached": stats.cached,
         "embeddings_computed": stats.computed,
         "embedding_tokens": stats.tokens,

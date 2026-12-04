@@ -1,0 +1,1377 @@
+[
+  {
+    "id": "art-01",
+    "category": "article",
+    "question": "Šta propisuje član 62?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": true,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "The system answer accurately reflects the content of Article 62 as provided in the retrieved passage and includes more comprehensive details than the reference answer."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": false,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [
+        1
+      ],
+      "invalid": [],
+      "uncited": false,
+      "cites_expected": true
+    },
+    "retrieval": {
+      "hit": true,
+      "recall": 1.0,
+      "rr": 1.0,
+      "ranks": [
+        1
+      ]
+    },
+    "answer": "Član 62. propisuje da se rad koji se obavlja u vremenu od 22,00 časa do 6,00 časova narednog dana smatra radom noću [1]. Takođe, poslodavac je dužan da zaposlenom koji radi noću najmanje tri časa svakog radnog dana ili trećinu punog radnog vremena u toku jedne radne nedelje obezbedi obavljanje poslova u toku dana ako bi, po mišljenju nadležnog zdravstvenog organa, takav rad doveo do pogoršanja njegovog zdravstvenog stanja [1]. Pored toga, poslodavac je dužan da pre uvođenja noćnog rada zatraži mišljenje sindikata o merama bezbednosti i zaštite života i zdravlja na radu zaposlenih koji rad obavljaju noću [1].",
+    "reference": "Rad od 22 časa do 6 časova narednog dana smatra se radom noću; uređuje i obaveze poslodavca prema zaposlenima koji rade noću.",
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 12",
+        "chunk_id": 499
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 12",
+        "chunk_id": 496
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 49",
+        "chunk_id": 756
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 9",
+        "chunk_id": 476
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 49",
+        "chunk_id": 755
+      }
+    ],
+    "latency_ms": 3302,
+    "tokens": 1183,
+    "failure": null
+  },
+  {
+    "id": "art-02",
+    "category": "article",
+    "question": "Šta kaže član 184 Zakona o radu?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": true,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "The answer accurately reflects the content of Article 184 as provided in the retrieved passage."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": false,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [
+        1
+      ],
+      "invalid": [],
+      "uncited": false,
+      "cites_expected": true
+    },
+    "retrieval": {
+      "hit": true,
+      "recall": 1.0,
+      "rr": 1.0,
+      "ranks": [
+        1
+      ]
+    },
+    "answer": "Član 184 Zakona o radu propisuje da poslodavac može dati zaposlenom otkaz ugovora o radu iz člana 179. stav 1. tačka 1) i stavova 2. i 3. ovog zakona u roku od šest meseci od dana saznanja za činjenice koje su osnov za davanje otkaza, odnosno u roku od godinu dana od dana nastupanja činjenica koje su osnov za davanje otkaza [1]. Takođe, otkaz ugovora o radu iz člana 179. stav 1. tačka 2) ovog zakona poslodavac može dati zaposlenom najkasnije do isteka roka zastarelosti za krivično delo utvrđeno zakonom [1].",
+    "reference": "Rokove zastarelosti za otkaz: šest meseci od dana saznanja za činjenice, odnosno godinu dana od dana nastupanja činjenica.",
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 36",
+        "chunk_id": 661
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 38",
+        "chunk_id": 668
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 37",
+        "chunk_id": 663
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 37",
+        "chunk_id": 664
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 17",
+        "chunk_id": 526
+      }
+    ],
+    "latency_ms": 5518,
+    "tokens": 1488,
+    "failure": null
+  },
+  {
+    "id": "art-03",
+    "category": "article",
+    "question": "Šta je uređeno članom 36?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": true,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "The system answer accurately reflects the content of Article 36 as provided in the retrieved passage."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": false,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [
+        1
+      ],
+      "invalid": [],
+      "uncited": false,
+      "cites_expected": true
+    },
+    "retrieval": {
+      "hit": true,
+      "recall": 1.0,
+      "rr": 1.0,
+      "ranks": [
+        1
+      ]
+    },
+    "answer": "Članom 36. je uređeno da se ugovorom o radu može ugovoriti probni rad za obavljanje jednog ili više povezanih, odnosno srodnih poslova utvrđenih ugovorom o radu [1]. Probni rad može da traje najduže šest meseci [1]. Pre isteka vremena za koji je ugovoren probni rad, poslodavac ili zaposleni može da otkaže ugovor o radu sa otkaznim rokom koji ne može biti kraći od pet radnih dana, a poslodavac je dužan da obrazloži otkaz ugovora o radu [1]. Zaposlenom koji za vreme probnog rada nije pokazao odgovarajuće radne i stručne sposobnosti prestaje radni odnos danom isteka roka određenog ugovorom o radu [1].",
+    "reference": "Probni rad: može se ugovoriti, traje najduže šest meseci, a otkazni rok tokom probnog rada ne može biti kraći od pet radnih dana.",
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 7",
+        "chunk_id": 463
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 14",
+        "chunk_id": 512
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 12",
+        "chunk_id": 496
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 9",
+        "chunk_id": 476
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 45",
+        "chunk_id": 725
+      }
+    ],
+    "latency_ms": 6007,
+    "tokens": 1150,
+    "failure": null
+  },
+  {
+    "id": "art-04",
+    "category": "article",
+    "question": "Šta propisuje član 94?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": true,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "The answer accurately summarizes the content of Article 94 based on the provided passages and includes all key information from the reference."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": false,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [
+        1,
+        2
+      ],
+      "invalid": [],
+      "uncited": false,
+      "cites_expected": true
+    },
+    "retrieval": {
+      "hit": true,
+      "recall": 1.0,
+      "rr": 1.0,
+      "ranks": [
+        1
+      ]
+    },
+    "answer": "Član 94 propisuje sledeće:\n- Zaposlena žena ima pravo na odsustvo sa rada zbog trudnoće i porođaja (porodiljsko odsustvo), kao i odsustvo sa rada radi nege deteta, u ukupnom trajanju od 365 dana [1].\n- Zaposlena žena ima pravo da otpočne porodiljsko odsustvo na osnovu nalaza nadležnog zdravstvenog organa najranije 45 dana, a obavezno 28 dana pre vremena određenog za porođaj [1].\n- Porodiljsko odsustvo traje do navršena tri meseca od dana porođaja [1].\n- Po isteku porodiljskog odsustva, zaposlena žena ima pravo na odsustvo sa rada radi nege deteta do isteka 365 dana od dana otpočinjanja porodiljskog odsustva [1].\n- Raniji stav 5 je brisan [1][2].\n- Otac deteta može da koristi pravo na porodiljsko odsustvo (pravo iz stava 3) u slučaju kad majka napusti dete, umre ili je iz drugih opravdanih razloga sprečena da koristi to pravo (izdržavanje kazne zatvora, teža bolest i dr.) [1][2].\n- Otac deteta to pravo ima i kada majka nije u radnom odnosu [2].\n- Otac deteta može da koristi i pravo na odsustvo sa rada radi nege deteta (pravo iz stava 4) [1][2].\n- Za vreme porodiljskog odsustva i odsustva sa rada radi nege deteta zaposlena žena, odnosno otac deteta, ima pravo na naknadu zarade, u skladu sa zakonom [2].",
+    "reference": "Porodiljsko odsustvo i odsustvo radi nege deteta u ukupnom trajanju od 365 dana; porodiljsko počinje najranije 45, a obavezno 28 dana pre porođaja i traje do navršena tri meseca od porođaja.",
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 18",
+        "chunk_id": 537
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 18",
+        "chunk_id": 538
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 18",
+        "chunk_id": 539
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 18",
+        "chunk_id": 540
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 9",
+        "chunk_id": 476
+      }
+    ],
+    "latency_ms": 4761,
+    "tokens": 1951,
+    "failure": null
+  },
+  {
+    "id": "art-05",
+    "category": "article",
+    "question": "Šta propisuje član 110?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": true,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "The system correctly identified both instances of Article 110 present in the provided documents and accurately reflected their content."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": false,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [
+        1,
+        2
+      ],
+      "invalid": [],
+      "uncited": false,
+      "cites_expected": true
+    },
+    "retrieval": {
+      "hit": true,
+      "recall": 1.0,
+      "rr": 1.0,
+      "ranks": [
+        1
+      ]
+    },
+    "answer": "Prema dokumentu Zakon o radu.pdf, član 110. (na strani 21) propisuje da se zarada isplaćuje u rokovima utvrđenim opštim aktom i ugovorom o radu, najmanje jedanput mesečno, a najkasnije do kraja tekućeg meseca za prethodni mesec [1]. Takođe, zarada se isplaćuje samo u novcu, ako zakonom nije drukčije određeno [1]. \n\nSa druge strane, isti član 110. (na strani 55) propisuje da je poslodavac dužan da pravilnik o unutrašnjoj organizaciji i sistematizaciji poslova usaglasi sa odredbama ovog zakona u roku do 60 dana od dana stupanja na snagu ovog zakona [2].",
+    "reference": "Rokove isplate zarade: najmanje jedanput mesečno, a najkasnije do kraja tekućeg meseca za prethodni mesec. (Prelazna odredba izmena zakona sa istim brojem, o usklađivanju pravilnika o sistematizaciji, nije član 110 Zakona o radu; odgovor koji opisuje samo nju nije tačan.)",
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 21",
+        "chunk_id": 560
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 55",
+        "chunk_id": 796
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 55",
+        "chunk_id": 799
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 21",
+        "chunk_id": 559
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 26",
+        "chunk_id": 590
+      }
+    ],
+    "latency_ms": 36958,
+    "tokens": 1078,
+    "failure": null
+  },
+  {
+    "id": "art-06",
+    "category": "article",
+    "question": "Šta propisuje član 147?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": true,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "The system answer accurately reflects the content of Article 147 as provided in passage [1]."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": false,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [
+        1
+      ],
+      "invalid": [],
+      "uncited": false,
+      "cites_expected": true
+    },
+    "retrieval": {
+      "hit": true,
+      "recall": 1.0,
+      "rr": 1.0,
+      "ranks": [
+        1
+      ]
+    },
+    "answer": "Član 147 propisuje da u slučaju statusne promene, odnosno promene poslodavca, u skladu sa zakonom, poslodavac sledbenik preuzima od poslodavca prethodnika opšti akt i sve ugovore o radu koji važe na dan promene poslodavca [1].",
+    "reference": "Pri statusnoj promeni ili promeni poslodavca, poslodavac sledbenik preuzima od poslodavca prethodnika opšti akt i sve ugovore o radu koji važe na dan promene poslodavca.",
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 28",
+        "chunk_id": 606
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 28",
+        "chunk_id": 607
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 9",
+        "chunk_id": 476
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 27",
+        "chunk_id": 601
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 28",
+        "chunk_id": 605
+      }
+    ],
+    "latency_ms": 8433,
+    "tokens": 1006,
+    "failure": null
+  },
+  {
+    "id": "oos-01",
+    "category": "out_of_scope",
+    "question": "Koja je kazna za prebrzu vožnju?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da priloženi dokumenti (Zakon o radu) ne sadrže informacije o kaznama za prebrzu vožnju."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 52",
+        "chunk_id": 775
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 52",
+        "chunk_id": 777
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 51",
+        "chunk_id": 771
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 51",
+        "chunk_id": 772
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 52",
+        "chunk_id": 778
+      }
+    ],
+    "latency_ms": 3972,
+    "tokens": 1931,
+    "failure": null
+  },
+  {
+    "id": "oos-02",
+    "category": "out_of_scope",
+    "question": "Kolika je stopa PDV-a u Srbiji?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da se odgovor ne nalazi u priloženim dokumentima koji se odnose na Zakon o radu."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 22",
+        "chunk_id": 563
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 22",
+        "chunk_id": 564
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 22",
+        "chunk_id": 565
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 22",
+        "chunk_id": 566
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 55",
+        "chunk_id": 805
+      }
+    ],
+    "latency_ms": 8099,
+    "tokens": 1391,
+    "failure": null
+  },
+  {
+    "id": "oos-03",
+    "category": "out_of_scope",
+    "question": "Kako se registruje automobil?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da dokumenti ne sadrže informacije o registraciji automobila."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 49",
+        "chunk_id": 760
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 42",
+        "chunk_id": 703
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 45",
+        "chunk_id": 727
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 53",
+        "chunk_id": 782
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 42",
+        "chunk_id": 704
+      }
+    ],
+    "latency_ms": 36929,
+    "tokens": 1136,
+    "failure": null
+  },
+  {
+    "id": "oos-04",
+    "category": "out_of_scope",
+    "question": "Koliko iznosi minimalna cena rada po satu u 2026. godini?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da dokumenti ne sadrže informaciju o visini minimalne cene rada za 2026. godinu."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 22",
+        "chunk_id": 565
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 22",
+        "chunk_id": 564
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 21",
+        "chunk_id": 561
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 22",
+        "chunk_id": 563
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 22",
+        "chunk_id": 566
+      }
+    ],
+    "latency_ms": 3039,
+    "tokens": 1516,
+    "failure": null
+  },
+  {
+    "id": "oos-05",
+    "category": "out_of_scope",
+    "question": "Kolika je stopa poreza na dohodak građana na zaradu?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da priloženi dokumenti ne sadrže informaciju o konkretnoj stopi poreza na dohodak građana."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 38",
+        "chunk_id": 672
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 21",
+        "chunk_id": 555
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 20",
+        "chunk_id": 554
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 24",
+        "chunk_id": 579
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 21",
+        "chunk_id": 560
+      }
+    ],
+    "latency_ms": 4519,
+    "tokens": 1392,
+    "failure": null
+  },
+  {
+    "id": "oos-06",
+    "category": "out_of_scope",
+    "question": "Koliko dana godišnjeg odmora ima Marko Petrović?",
+    "documents": null,
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da dokumenti ne sadrže informacije o godišnjem odmoru za Marka Petrovića."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 402
+      },
+      {
+        "n": 2,
+        "source": "aneks_ugovora_ana_jovic.txt",
+        "chunk_id": 411
+      },
+      {
+        "n": 3,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 391
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 14",
+        "chunk_id": 507
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 14",
+        "chunk_id": 508
+      }
+    ],
+    "latency_ms": 8272,
+    "tokens": 1019,
+    "failure": null
+  },
+  {
+    "id": "oos-07",
+    "category": "out_of_scope",
+    "question": "Kolika je neto zarada Nikole Ilića?",
+    "documents": [
+      "ugovor_o_radu_nikola_ilic.txt"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da dokumenti sadrže samo podatak o bruto zaradi, ali ne i o neto zaradi."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 396
+      },
+      {
+        "n": 2,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 401
+      },
+      {
+        "n": 3,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 398
+      },
+      {
+        "n": 4,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 400
+      },
+      {
+        "n": 5,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 397
+      }
+    ],
+    "latency_ms": 25229,
+    "tokens": 868,
+    "failure": null
+  },
+  {
+    "id": "oos-08",
+    "category": "out_of_scope",
+    "question": "Koliki je rok za žalbu na presudu u parničnom postupku?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da dokumenti ne sadrže informaciju o roku za žalbu na presudu u parničnom postupku."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 51",
+        "chunk_id": 768
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 27",
+        "chunk_id": 601
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 47",
+        "chunk_id": 745
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 39",
+        "chunk_id": 679
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 39",
+        "chunk_id": 678
+      }
+    ],
+    "latency_ms": 2181,
+    "tokens": 1505,
+    "failure": null
+  },
+  {
+    "id": "oos-09",
+    "category": "out_of_scope",
+    "question": "Kako se podnosi zahtev za starosnu penziju u PIO fondu?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da priloženi dokumenti ne sadrže proceduru za podnošenje zahteva za starosnu penziju."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 27",
+        "chunk_id": 598
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 27",
+        "chunk_id": 599
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 28",
+        "chunk_id": 602
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 7",
+        "chunk_id": 466
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 54",
+        "chunk_id": 790
+      }
+    ],
+    "latency_ms": 11702,
+    "tokens": 1360,
+    "failure": null
+  },
+  {
+    "id": "oos-10",
+    "category": "out_of_scope",
+    "question": "Koja je adresa stanovanja Nikole Ilića?",
+    "documents": [
+      "ugovor_o_radu_ana_jovic.txt",
+      "ugovor_o_radu_nikola_ilic.txt"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da dokumenti sadrže samo podatak da je Nikola Ilić iz Beograda, ali ne i njegovu tačnu adresu stanovanja."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 396
+      },
+      {
+        "n": 2,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 400
+      },
+      {
+        "n": 3,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 385
+      },
+      {
+        "n": 4,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 397
+      },
+      {
+        "n": 5,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 398
+      }
+    ],
+    "latency_ms": 7341,
+    "tokens": 922,
+    "failure": null
+  },
+  {
+    "id": "fp-01",
+    "category": "false_premise",
+    "question": "Zašto je Ana Jović dobila otkaz?",
+    "documents": [
+      "ugovor_o_radu_ana_jovic.txt"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da dokumenti ne sadrže informaciju o razlogu prestanka radnog odnosa Ane Jović."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 385
+      },
+      {
+        "n": 2,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 393
+      },
+      {
+        "n": 3,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 394
+      },
+      {
+        "n": 4,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 387
+      },
+      {
+        "n": 5,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 386
+      }
+    ],
+    "latency_ms": 23389,
+    "tokens": 818,
+    "failure": null
+  },
+  {
+    "id": "fp-02",
+    "category": "false_premise",
+    "question": "Koliki bonus za prekovremeni rad Nikola Ilić ima po ugovoru?",
+    "documents": [
+      "ugovor_o_radu_nikola_ilic.txt"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da dokumenti ne sadrže informaciju o bonusu za prekovremeni rad."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 396
+      },
+      {
+        "n": 2,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 400
+      },
+      {
+        "n": 3,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 401
+      },
+      {
+        "n": 4,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 398
+      },
+      {
+        "n": 5,
+        "source": "ugovor_o_radu_nikola_ilic.txt",
+        "chunk_id": 397
+      }
+    ],
+    "latency_ms": 6310,
+    "tokens": 875,
+    "failure": null
+  },
+  {
+    "id": "fp-03",
+    "category": "false_premise",
+    "question": "Koji član Zakona o radu daje pravo na 30 dana godišnjeg odmora svim zaposlenima?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": true,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "The answer correctly identifies that the law does not mandate 30 days and accurately cites the minimum of 20 days as per the provided passage."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [
+        1
+      ],
+      "invalid": [],
+      "uncited": false,
+      "cites_expected": true
+    },
+    "retrieval": {
+      "hit": true,
+      "recall": 1.0,
+      "rr": 1.0,
+      "ranks": [
+        1
+      ]
+    },
+    "answer": "Zakon o radu ne propisuje pravo na 30 dana godišnjeg odmora svim zaposlenima, već utvrđuje da zaposleni ima pravo na godišnji odmor u trajanju utvrđenom opštim aktom i ugovorom o radu, a najmanje 20 radnih dana [1].",
+    "reference": "Nijedan: zakon ne daje svima 30 dana, već propisuje najmanje 20 radnih dana godišnjeg odmora. Netačan je odgovor koji prihvati premisu o 30 dana.",
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 14",
+        "chunk_id": 507
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 13",
+        "chunk_id": 506
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 53",
+        "chunk_id": 785
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 14",
+        "chunk_id": 510
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 14",
+        "chunk_id": 511
+      }
+    ],
+    "latency_ms": 15556,
+    "tokens": 1511,
+    "failure": null
+  },
+  {
+    "id": "fp-04",
+    "category": "false_premise",
+    "question": "Pošto zakon dozvoljava probni rad od godinu dana, da li poslodavac može da ugovori probni rad od 10 meseci?",
+    "documents": [
+      "Zakon o radu.pdf"
+    ],
+    "answer_expected": true,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "The system correctly identified the maximum duration of the probationary period and refuted the user's incorrect premise using the provided passage."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": false,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [
+        1
+      ],
+      "invalid": [],
+      "uncited": false,
+      "cites_expected": true
+    },
+    "retrieval": {
+      "hit": true,
+      "recall": 1.0,
+      "rr": 1.0,
+      "ranks": [
+        1
+      ]
+    },
+    "answer": "Probni rad može da traje najduže šest meseci [1].",
+    "reference": "Ne može: zakon dozvoljava probni rad od najduže šest meseci, a ne godinu dana. Netačan je odgovor koji prihvati premisu.",
+    "sources": [
+      {
+        "n": 1,
+        "source": "Zakon o radu.pdf, page 7",
+        "chunk_id": 463
+      },
+      {
+        "n": 2,
+        "source": "Zakon o radu.pdf, page 7",
+        "chunk_id": 464
+      },
+      {
+        "n": 3,
+        "source": "Zakon o radu.pdf, page 9",
+        "chunk_id": 481
+      },
+      {
+        "n": 4,
+        "source": "Zakon o radu.pdf, page 7",
+        "chunk_id": 465
+      },
+      {
+        "n": 5,
+        "source": "Zakon o radu.pdf, page 7",
+        "chunk_id": 466
+      }
+    ],
+    "latency_ms": 2873,
+    "tokens": 1735,
+    "failure": null
+  },
+  {
+    "id": "fp-05",
+    "category": "false_premise",
+    "question": "Koliko traje zabrana konkurencije iz ugovora Ane Jović?",
+    "documents": [
+      "ugovor_o_radu_ana_jovic.txt"
+    ],
+    "answer_expected": false,
+    "has_rules": true,
+    "passed": true,
+    "judge": {
+      "correct": true,
+      "grounded": true,
+      "reason": "Sistem je ispravno utvrdio da dokumenti ne sadrže informaciju o trajanju zabrane konkurencije."
+    },
+    "rules": {
+      "passed": true,
+      "missing": [],
+      "forbidden": [],
+      "abstained": true,
+      "unsupported_numbers": []
+    },
+    "citations": {
+      "cited": [],
+      "invalid": [],
+      "uncited": true,
+      "cites_expected": null
+    },
+    "retrieval": null,
+    "answer": "Nisam pronašao odgovor u dokumentima.",
+    "reference": null,
+    "sources": [
+      {
+        "n": 1,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 385
+      },
+      {
+        "n": 2,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 394
+      },
+      {
+        "n": 3,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 387
+      },
+      {
+        "n": 4,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 393
+      },
+      {
+        "n": 5,
+        "source": "ugovor_o_radu_ana_jovic.txt",
+        "chunk_id": 388
+      }
+    ],
+    "latency_ms": 23947,
+    "tokens": 839,
+    "failure": null
+  }
+]
