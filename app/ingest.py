@@ -6,7 +6,7 @@ from docx import Document as DocxDocument
 from pypdf import PdfReader
 
 from app import llm
-from app.chunking import chunk_document, normalize
+from app.chunking import chunk_document, normalize, text_hash
 from app.config import settings
 from app.stemmer import stem_text
 from app.text import for_search, script
@@ -52,11 +52,15 @@ def join_pages(pages: list[tuple[int | None, str]]) -> tuple[str, list[int], lis
 def ingest_file(conn, path: Path, filename: str | None = None) -> dict:
     filename = filename or path.name
     file_hash = hashlib.sha256(path.read_bytes()).hexdigest()
-    existing = conn.execute("SELECT id, filename FROM documents WHERE file_hash = %s", (file_hash,)).fetchone()
+    text, page_starts, page_numbers = join_pages(extract_pages(path))
+    content_hash = text_hash(text)
+    existing = conn.execute(
+        "SELECT id, filename FROM documents WHERE file_hash = %s OR text_hash = %s ORDER BY id LIMIT 1",
+        (file_hash, content_hash),
+    ).fetchone()
     if existing:
         raise DuplicateDocumentError(existing[1], existing[0])
 
-    text, page_starts, page_numbers = join_pages(extract_pages(path))
     chunks = chunk_document(text, settings.chunk_size, settings.chunk_overlap)
     if not chunks:
         raise ValueError(f"No text could be extracted from {filename}")
@@ -67,7 +71,8 @@ def ingest_file(conn, path: Path, filename: str | None = None) -> dict:
 
     with conn.transaction():
         document_id = conn.execute(
-            "INSERT INTO documents (filename, file_hash) VALUES (%s, %s) RETURNING id", (filename, file_hash)
+            "INSERT INTO documents (filename, file_hash, text_hash) VALUES (%s, %s, %s) RETURNING id",
+            (filename, file_hash, content_hash),
         ).fetchone()[0]
         with conn.cursor() as cur:
             cur.executemany(

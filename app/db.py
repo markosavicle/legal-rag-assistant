@@ -1,6 +1,7 @@
 import psycopg
 from pgvector.psycopg import register_vector
 
+from app.chunking import rebuild_text, text_hash
 from app.config import settings
 from app.stemmer import stem_text
 
@@ -17,6 +18,7 @@ CREATE TABLE IF NOT EXISTS documents (
     id          SERIAL PRIMARY KEY,
     filename    TEXT NOT NULL,
     file_hash   TEXT NOT NULL UNIQUE,       -- SHA-256 of the file, so the same file isn't indexed twice
+    text_hash   TEXT,                       -- SHA-256 of the normalised text (app/chunking.text_hash)
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -115,6 +117,23 @@ def _add_stems(conn) -> None:
         conn.execute("ALTER TABLE chunks ADD COLUMN tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', stems)) STORED")
 
 
+def _add_text_hash(conn) -> None:
+    """Migration: add documents.text_hash and fill it for existing rows from their stored chunks,
+    which rebuild the document text exactly. No original files or API calls needed.
+
+    shortcut: the index is not UNIQUE, because a database may already hold duplicates (scripts/preflight_check.py
+    lists them) and two simultaneous uploads of one text can both pass the check; make it UNIQUE once duplicates are gone.
+    """
+    conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS text_hash TEXT")
+    for (document_id,) in conn.execute("SELECT id FROM documents WHERE text_hash IS NULL").fetchall():
+        chunks = conn.execute(
+            "SELECT page, content FROM chunks WHERE document_id = %s ORDER BY chunk_index", (document_id,)
+        ).fetchall()
+        text, _, _ = rebuild_text(chunks)
+        conn.execute("UPDATE documents SET text_hash = %s WHERE id = %s", (text_hash(text), document_id))
+    conn.execute("CREATE INDEX IF NOT EXISTS documents_text_hash_idx ON documents (text_hash)")
+
+
 def init_db() -> None:
     with psycopg.connect(settings.database_url, autocommit=True) as conn:
         missing = _missing_columns(conn)
@@ -133,6 +152,7 @@ def init_db() -> None:
             )
         _add_stems(conn)
         conn.execute(SCHEMA)
+        _add_text_hash(conn)
         if settings.embedding_dim <= HNSW_MAX_DIM:
             conn.execute(HNSW_INDEX)
 

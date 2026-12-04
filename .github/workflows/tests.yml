@@ -36,3 +36,9 @@ jobs:
       # Creates the schema so the SQL data checks in tests/test_validate_data.py run instead of skipping.
       - run: python -c "from app.db import init_db; init_db()"
       - run: python -m pytest -q
+      # Start the real API against the CI database and gate on the same preflight a deploy runs.
+      - name: Preflight against the running API
+        run: |
+          uvicorn app.main:app --port 8000 > uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          python -m scripts.preflight_check --api http://localhost:8000 || { cat uvicorn.log; exit 1; }
