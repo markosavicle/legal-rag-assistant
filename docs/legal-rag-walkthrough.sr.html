@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="sr-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legal RAG vodič</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<style>
+/* layout: horizontal scroll-snap deck, fixed top progress bar and bottom controls; slides scroll vertically */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#142033; --muted:#56647a; --line:#d5dce6;
+  --accent:#1f4fbf; --accent-soft:#e6edfc; --ok:#146c4a; --ok-soft:#e2f3eb;
+  --bad:#b0252f; --bad-soft:#fbe8e9; --warn:#8a5a00; --warn-soft:#fdf1d8;
+  --display:"Source Serif 4",Georgia,serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e1420; --panel:#161f30; --ink:#e7ecf5; --muted:#9dabc2; --line:#2b3850;
+  --accent:#86a9ff; --accent-soft:#1d2a4a; --ok:#6fd3a8; --ok-soft:#132f27;
+  --bad:#ff9199; --bad-soft:#391c24; --warn:#f0c368; --warn-soft:#332a14; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0e1420; --panel:#161f30; --ink:#e7ecf5; --muted:#9dabc2; --line:#2b3850;
+  --accent:#86a9ff; --accent-soft:#1d2a4a; --ok:#6fd3a8; --ok-soft:#132f27;
+  --bad:#ff9199; --bad-soft:#391c24; --warn:#f0c368; --warn-soft:#332a14; color-scheme:dark;}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--body);display:flex;flex-direction:column;overflow:hidden}
+#bar{height:5px;background:var(--line);flex:none}
+#fill{height:100%;width:0;background:var(--accent);transition:width .25s}
+#deck{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
+#deck::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;min-width:0;height:100%;overflow-y:auto;scroll-snap-align:start;padding:28px 20px 40px}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.kicker{font:600 12px var(--mono);color:var(--accent)}
+h1{font:700 clamp(30px,5vw,52px)/1.1 var(--display);text-wrap:balance}
+h2{font:700 clamp(23px,3.2vw,34px)/1.18 var(--display);text-wrap:balance}
+h3{font:600 15px var(--body)}
+.lead{font-size:17px;color:var(--muted);max-width:68ch}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.grid.three{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:9px;min-width:0}
+.card.ok{border-top:4px solid var(--ok)} .card.bad{border-top:4px solid var(--bad)} .card.acc{border-top:4px solid var(--accent)} .card.warn{border-top:4px solid var(--warn)}
+.plain{background:var(--accent-soft);border-radius:8px;padding:12px 16px}
+.plain b{color:var(--accent)}
+p,li{max-width:75ch} ul,ol{padding-left:20px} li+li{margin-top:4px}
+.small{font-size:13px;color:var(--muted)}
+code{font-family:var(--mono);font-size:.88em;overflow-wrap:anywhere}
+pre{font:12.5px/1.6 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:11px;white-space:pre-wrap;overflow-wrap:anywhere}
+mark{background:var(--warn-soft);color:inherit;border-radius:3px;padding:0 3px}
+.tag{display:inline-block;font:600 11.5px var(--mono);padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+.tag.ok{background:var(--ok-soft);color:var(--ok)} .tag.bad{background:var(--bad-soft);color:var(--bad)} .tag.warn{background:var(--warn-soft);color:var(--warn)}
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.steps span{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:13px}
+.steps i{color:var(--muted);font-style:normal}
+.steps span.hot{border-color:var(--accent);background:var(--accent-soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted)}
+figure{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+figure svg{display:block;width:100%;min-width:680px;height:auto;color:var(--ink);font-family:var(--body)}
+figcaption{font-size:13px;color:var(--muted);margin-top:8px}
+.box{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.box.a{fill:var(--accent-soft);stroke:var(--accent)} .box.g{fill:var(--ok-soft);stroke:var(--ok)} .box.w{fill:var(--warn-soft);stroke:var(--warn)}
+svg text{fill:currentColor;font-size:13px} svg text.s{font-size:11px;fill:var(--muted)} svg text.b{font-weight:600}
+.wire{fill:none;stroke:var(--muted);stroke-width:1.5;marker-end:url(#arrow)}
+.node{cursor:pointer} .node:hover .box,.node:focus-visible .box,.node.on .box{stroke:var(--accent);stroke-width:3}
+.node:focus{outline:none}
+button{font:500 13px var(--body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 13px;cursor:pointer}
+button:hover{border-color:var(--accent)} button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input[type=range]{accent-color:var(--accent);width:min(100%,320px)}
+.hit{display:grid;grid-template-columns:34px 1fr;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.hit .n{font:600 15px var(--mono);color:var(--accent)}
+.meter{height:4px;background:var(--line);border-radius:4px;margin-top:6px}
+.meter div{height:100%;background:var(--accent);border-radius:4px}
+.big{font:700 30px var(--display);font-variant-numeric:tabular-nums}
+nav{flex:none;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--line);background:var(--panel)}
+nav select{font:13px var(--body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px;min-width:0;flex:0 1 330px}
+#count{font:13px var(--mono);color:var(--muted)}
+@media (prefers-reduced-motion:reduce){#fill{transition:none}}
+@media (max-width:520px){#themeBtn,#count{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs></svg>
+<div id="bar"><div id="fill"></div></div>
+<main id="deck">
+
+<section class="slide" data-title="Početak"><div class="wrap">
+  <div class="kicker">Legal RAG Assistant + n8n-nodes-legal-rag · v0.2.0 i učvršćivanje</div>
+  <h1>Pitajte ugovor. Dobijte odgovor koji možete da proverite.</h1>
+  <p class="lead">Asistent na sopstvenom serveru koji čita srpske zakone i ugovore, odgovara sa numerisanim izvorima, kaže kada ne zna, proverava ugovore prema Zakonu o radu i preko n8n-a prosleđuje rezultat ljudima.</p>
+  <div class="grid three">
+    <div class="card ok"><div class="big">98 / 100</div><p>test pitanja sa tačnim odgovorom <em>i</em> citatom pravog odlomka.</p></div>
+    <div class="card ok"><div class="big">0</div><p>izmišljenih odgovora u tom pokretanju, po oceni drugog modela.</p></div>
+    <div class="card ok"><div class="big">13 / 13</div><p>pitanja bez odgovora ispravno odbijeno.</p></div>
+  </div>
+  <p class="small">Iz jednog pokretanja <code>eval/testset.jsonl</code> nad četiri dokumenta (<code>eval/runs/final/report.md</code>). Brojevi sa test skupa, ne merenja iz produkcije.</p>
+  <div class="plain"><b>Primer koji pratimo.</b> Ana Jović (izmišljena osoba) ima ugovor sa <b>22</b> dana godišnjeg odmora, aneks koji to menja na <b>18</b>, a Zakon o radu kaže najmanje <b>20</b>. Pratite taj sukob kroz ceo sistem.</div>
+  <p class="small">Krećite se tasterima <kbd>←</kbd> <kbd>→</kbd>, dugmadima ispod ili prevlačenjem. Duži slajdovi se skroluju.</p>
+</div></section>
+
+<section class="slide" data-title="Cela slika"><div class="wrap">
+  <div class="kicker">1 · Arhitektura od početka do kraja</div>
+  <h2>Dokumenti ulaze. Izlaze odgovori sa citatima, provere i događaji.</h2>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 400" role="group" aria-label="Dokumenti i pitanja ulaze u FastAPI servis, koji koristi PostgreSQL sa pgvector-om i LLM. Servis šalje potpisane webhookove n8n-u, čiji tokovi uključuju ljude. Claude se na n8n povezuje preko MCP-a. Izaberite okvir da biste videli šta radi.">
+    <path class="wire" d="M150 85H243"/><text class="s" x="155" y="76">dokument, pitanje</text>
+    <path class="wire" d="M310 125V268"/><path class="wire" d="M340 270V127"/><text class="s" x="192" y="200">čuva, pretražuje</text>
+    <path class="wire" d="M455 65H568"/><path class="wire" d="M570 100H457"/><text class="s" x="463" y="56">vektori, odgovor</text><text class="s" x="478" y="116">izvlači polja</text>
+    <path class="wire" d="M430 125L558 235"/><text class="s" x="505" y="168">potpisani webhookovi</text>
+    <path class="wire" d="M560 272L397 127"/><text class="s" x="372" y="215">REST + X-API-Key</text>
+    <path class="wire" d="M770 245H838"/><text class="s" x="780" y="236">nacrti</text>
+    <path class="wire" d="M670 345V297"/><text class="s" x="680" y="328">MCP</text>
+    <g class="node" tabindex="0" data-i="people"><rect class="box" x="20" y="55" width="130" height="60" rx="8"/><text class="b" x="85" y="82" text-anchor="middle">Dokumenti</text><text class="s" x="85" y="100" text-anchor="middle">+ pitanja</text></g>
+    <g class="node" tabindex="0" data-i="api"><rect class="box a" x="245" y="45" width="210" height="80" rx="8"/><text class="b" x="350" y="78" text-anchor="middle">FastAPI servis</text><text class="s" x="350" y="98" text-anchor="middle">app/main.py</text></g>
+    <g class="node" tabindex="0" data-i="llm"><rect class="box" x="570" y="45" width="200" height="80" rx="8"/><text class="b" x="670" y="78" text-anchor="middle">LLM provajder</text><text class="s" x="670" y="98" text-anchor="middle">OpenAI-kompatibilan API</text></g>
+    <g class="node" tabindex="0" data-i="db"><rect class="box" x="230" y="270" width="220" height="75" rx="8"/><text class="b" x="340" y="302" text-anchor="middle">PostgreSQL + pgvector</text><text class="s" x="340" y="322" text-anchor="middle">odlomci, keš, webhookovi</text></g>
+    <g class="node" tabindex="0" data-i="n8n"><rect class="box g" x="560" y="210" width="210" height="85" rx="8"/><text class="b" x="665" y="238" text-anchor="middle">n8n (na svom serveru)</text><text class="s" x="665" y="258" text-anchor="middle">n8n-nodes-legal-rag (npm)</text><text class="s" x="665" y="276" text-anchor="middle">6 radnih tokova</text></g>
+    <g class="node" tabindex="0" data-i="human"><rect class="box w" x="840" y="210" width="140" height="70" rx="8"/><text class="b" x="910" y="240" text-anchor="middle">Čovek</text><text class="s" x="910" y="260" text-anchor="middle">Slack, mejl, tabela</text></g>
+    <g class="node" tabindex="0" data-i="claude"><rect class="box" x="590" y="345" width="160" height="50" rx="8"/><text class="b" x="670" y="375" text-anchor="middle">Claude Desktop</text></g>
+  </svg>
+  <figcaption id="info" aria-live="polite">Izaberite bilo koji okvir da biste videli šta radi.</figcaption>
+  </figure>
+  <div class="grid">
+    <div class="card acc"><h3>Jednostavno rečeno</h3><p>Asistent je bibliotekar sa strogim pravilom: prvo pronađi stranice, pa odgovaraj samo iz njih. n8n je kurir koji rezultate nosi ljudima koji odlučuju.</p></div>
+    <div class="card"><h3>Za inženjere</h3><p>Python + FastAPI, Postgres + pgvector, bilo koji OpenAI-kompatibilan LLM (ova instalacija: <code>gemini-3.5-flash-lite</code> i <code>gemini-embedding-001</code>). Webhookovi idu API → n8n; akcije čvorova idu n8n → API. Poslovna logika o dokumentima živi iza API-ja.</p></div>
+  </div>
+</div></section>
+
+<section class="slide" data-title="Unos i deljenje na odlomke"><div class="wrap">
+  <div class="kicker">2 · Kako radi RAG, korak 1: unos</div>
+  <h2>Dokument se deli na odlomke od kojih svaki zna svoju adresu</h2>
+  <p class="lead">RAG znači „generisanje uz pretragu“: prvo pronađi, pa onda piši. Pretraga radi samo ako je biblioteka isečena na smislene delove.</p>
+  <div class="steps"><span>izvlačenje teksta</span><i>→</i><span class="hot">provera otiska</span><i>→</i><span class="hot">podela na svakom Član / Члан</span><i>→</i><span>odlomci od ~800 znakova</span><i>→</i><span>ćirilica → latinica za pretragu</span><i>→</i><span>vektori (keširani)</span><i>→</i><span>upis u Postgres</span></div>
+  <div class="grid">
+    <div class="card acc"><h3><code>ugovor_o_radu_ana_jovic.txt</code> <span class="tag">11 odlomaka</span></h3>
+      <pre>Član 6.
+Zaposlena ima pravo na godišnji odmor u trajanju od <mark>22 radna dana</mark> u kalendarskoj godini.</pre>
+      <p class="small">Čuva se: broj dokumenta 2 · redni broj odlomka · bez stranice (TXT) · originalni tekst · tekst za pretragu · osnove reči · vektor.</p></div>
+    <div class="card acc"><h3><code>Zakon o radu.pdf</code> <span class="tag">385 odlomaka</span></h3>
+      <pre>Члан 69.
+У свакој календарској години запослени има право на годишњи одмор у трајању утврђеном општим актом и уговором о раду, а <mark>најмање 20 радних дана</mark>. […]</pre>
+      <p class="small">Čuva se: broj dokumenta 1 · odlomak 86 · <b>strana 14</b> · ceo član staje u jedan odlomak (392 znaka).</p></div>
+  </div>
+  <h3>Kada je član predugačak: preklapanje i oznaka na nastavku</h3>
+  <div class="grid">
+    <div class="card"><span class="tag">Zakon o radu, Član 2 · prvi odlomak (kraj)</span><pre>…посебним прописом није друкчије одређено.*
+<mark>Одредбе овог закона примењују се на запослене стране држављане и лица без држављанства који раде код послодавца на територији Републике Србије, ако законом није друкчије одређено.</mark></pre></div>
+    <div class="card"><span class="tag">sledeći odlomak (početak)</span><pre><b>Члан 2. (наставак)</b>
+<mark>…се на запослене стране држављане и лица без држављанства који раде код послодавца на територији Републике Србије, ако законом није друкчије одређено.</mark>
+*Службени гласник РС, број 75/2014</pre></div>
+  </div>
+  <div class="plain"><b>Zašto je važno.</b> Jedan odlomak nikad ne meša dva člana, rečenica na rezu se ne gubi (ponavlja se oko 150 znakova), a svaki deo i dalje kaže iz kog je člana. Kod: <code>chunk_document()</code> u <code>app/chunking.py</code>.</div>
+</div></section>
+
+<section class="slide" data-title="Otisak protiv duplikata"><div class="wrap">
+  <div class="kicker">2b · Bezbedan unos: text_hash</div>
+  <h2>Isti ugovor, drugi računar, drugi bajtovi</h2>
+  <p class="lead">Windows završava redove sa dva nevidljiva znaka (CRLF), a Linux jednim (LF). Provera po bajtovima vidi dva različita fajla. Otisak teksta vidi jedan dokument.</p>
+  <div class="row" role="group" aria-label="Koja kopija se otprema">
+    <button id="lf" aria-pressed="true">Linux kopija (LF)</button><button id="crlf" aria-pressed="false">Windows kopija (CRLF)</button>
+  </div>
+  <div class="grid three">
+    <div class="card"><h3>Veličina fajla</h3><div class="big" id="size">1590 B</div></div>
+    <div class="card" id="fcard"><h3><code>file_hash</code>: sirovi bajtovi</h3><div class="big" id="fh" style="font:600 18px var(--mono)">66338c01973852b1…</div><span class="tag ok" id="fv">poklapa se sa sačuvanim</span></div>
+    <div class="card ok"><h3><code>text_hash</code>: normalizovan tekst</h3><div style="font:600 18px var(--mono)">d517ee4427e63e19…</div><span class="tag ok">poklapa se sa sačuvanim</span></div>
+  </div>
+  <p class="small">Stvarni počeci SHA-256 otisaka izračunati iz <code>samples/ugovor_o_radu_ana_jovic.txt</code>; LF vrednosti jednake su sačuvanima za dokument 2.</p>
+  <div class="steps"><span>čitanje fajla</span><i>→</i><span>računanje oba otiska</span><i>→</i><span class="hot">bilo koji već postoji? <b>409 „already indexed“</b></span><i>→</i><span>tek inače: deljenje i vektori</span></div>
+  <div class="grid">
+    <div class="card bad"><h3>Bez toga</h3><p>Ugovor se indeksira dvaput, troši se kvota za vektore, a pet najboljih rezultata mogu da popune isti odlomci i istisnu zakon ili aneks.</p></div>
+    <div class="card ok"><h3>Sa tim</h3><p>Otpremanje se odbija <b>pre ijednog poziva za vektore</b>. Za n8n čvor je ponovno otpremanje bezbedno. Preflight provera traži i duplikate koji su već u bazi.</p></div>
+  </div>
+  <p class="small"><code>text_hash()</code> ujednačava krajeve redova i sve razmake pre računanja. Proverava se u <code>ingest_file()</code>, <code>app/ingest.py</code>. Promenjena reč i dalje znači nov dokument.</p>
+</div></section>
+
+<section class="slide" data-title="Vektori i pretraga"><div class="wrap">
+  <div class="kicker">3 · Kako radi RAG, korak 2: pronalaženje pravih odlomaka</div>
+  <h2>Vektorski prikazi su „koordinate značenja“</h2>
+  <p class="lead">Svaki odlomak dobija mesto na ogromnoj mapi na kojoj tekstovi o istoj stvari stoje blizu. Pitanje se postavlja na istu mapu i pobeđuju najbliži odlomci.</p>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 270" role="img" aria-label="Ilustracija: pitanje o odmoru pada blizu odlomaka o godišnjem odmoru, a daleko od odlomaka o zaradi ili radu od kuće.">
+    <ellipse class="box a" cx="330" cy="135" rx="270" ry="115" stroke-dasharray="6 5"/><text class="s" x="330" y="38" text-anchor="middle">komšiluk: godišnji odmor</text>
+    <circle cx="330" cy="135" r="9" style="fill:var(--accent)"/><text class="b" x="330" y="165" text-anchor="middle">pitanje: Ana Jović, odmor?</text>
+    <circle cx="185" cy="95" r="7" style="fill:var(--ok)"/><text x="185" y="80" text-anchor="middle">ugovor, čl. 6: 22 dana</text>
+    <circle cx="475" cy="95" r="7" style="fill:var(--ok)"/><text x="475" y="80" text-anchor="middle">aneks, čl. 4: 18 dana</text>
+    <circle cx="240" cy="205" r="7" style="fill:var(--ok)"/><text x="245" y="227" text-anchor="middle">Zakon, Члан 69: ≥ 20 dana</text>
+    <circle cx="780" cy="75" r="7" style="fill:var(--muted)"/><text x="780" y="60" text-anchor="middle">ugovor, čl. 5: zarada</text>
+    <circle cx="850" cy="200" r="7" style="fill:var(--muted)"/><text x="850" y="222" text-anchor="middle">aneks, čl. 3: rad od kuće</text>
+  </svg>
+  <figcaption>Ilustracija ideje, a ne prikaz stvarnih koordinata.</figcaption>
+  </figure>
+  <h3>Most između pisama</h3>
+  <div class="grid">
+    <div class="card"><span class="tag">čuva se i prikazuje: originalna ćirilica</span><pre>У свакој календарској години запослени има право на годишњи одмор…</pre></div>
+    <div class="card"><span class="tag ok">pretražuje se: preslovljeno u latinicu</span><pre>U svakoj kalendarskoj godini zaposleni ima pravo na godišnji odmor…</pre></div>
+  </div>
+  <p><code>for_search()</code> u <code>app/text.py</code> preslovljava i dokumente i pitanja. Na ćiriličnom PDF-u pronalaženje pravog odlomka među prvih pet skočilo je sa <b>0% na 100%</b> evaluacionih pitanja.</p>
+  <h3>Stvarnih pet najboljih za „Koliko dana godišnjeg odmora ima Ana Jović?“ (izabrani ugovor, aneks i zakon)</h3>
+  <div class="grid">
+    <div class="hit"><div class="n">[1]</div><div><b>Ugovor, Član 6</b><br>…godišnji odmor od 22 radna dana…<div class="meter"><div style="width:76.2%"></div></div><span class="small">ocena 0,762</span></div></div>
+    <div class="hit"><div class="n">[2]</div><div><b>Aneks, Član 4</b><br>…godišnji odmor od 18 radnih dana…<div class="meter"><div style="width:75.8%"></div></div><span class="small">ocena 0,758</span></div></div>
+    <div class="hit"><div class="n">[3]</div><div><b>Aneks, uvod</b><br>ANEKS I UGOVORA O RADU… Ana Jović…<div class="meter"><div style="width:73%"></div></div><span class="small">ocena 0,730</span></div></div>
+    <div class="hit"><div class="n">[4]</div><div><b>Zakon o radu, Члан 69, str. 14</b><br>…а најмање 20 радних дана…<div class="meter"><div style="width:71.7%"></div></div><span class="small">ocena 0,717 · latinično pitanje, ćirilični odlomak</span></div></div>
+    <div class="hit"><div class="n">[5]</div><div><b>Ugovor, uvod</b><br>UGOVOR O RADU… Ana Jović…<div class="meter"><div style="width:70.5%"></div></div><span class="small">ocena 0,705</span></div></div>
+  </div>
+  <p class="small">Preuzeto iz pokrenutog API-ja. Viša ocena znači bliže značenje; to nije verovatnoća. Semantička pretraga je podrazumevana. Postoje i režimi <code>keyword</code> (broj člana + pretraga osnova reči) i <code>hybrid</code>, a pitanje koje imenuje član („član 62“) uvek prvo dohvata taj član.</p>
+</div></section>
+
+<section class="slide" data-title="Odgovor i odbijanje"><div class="wrap">
+  <div class="kicker">4 · Kako radi RAG, korak 3: utemeljeno generisanje</div>
+  <h2>Model sme da koristi samo pet odlomaka i mora da pokaže koje</h2>
+  <div class="steps"><span>odlomci [1]…[5] + pitanje</span><i>→</i><span class="hot">strogo uputstvo (<code>app/rag.py</code>)</span><i>→</i><span>nacrt</span><i>→</i><span>ispravka pisma i teksta odbijanja</span><i>→</i><span><code>answer</code>, <code>answered</code>, <code>citations</code></span></div>
+  <div class="grid">
+    <div class="card ok"><span class="tag ok">A · tri dokumenta, jedan odgovor · answered: true</span>
+      <h3>Koliko dana godišnjeg odmora ima Ana Jović?</h3>
+      <pre>U ugovoru o radu za Anu Jović trajanje godišnjeg odmora je 22 radna dana u kalendarskoj godini [1]. Međutim, aneks ugovora o radu menja taj iznos tako što zaposlenoj daje pravo na godišnji odmor u trajanju od 18 radnih dana u kalendarskoj godini [2][3]. Ovaj aneks ugovora o radu daje zaposlenoj manje dana godišnjeg odmora nego što zakon zahteva, s obzirom na to da zakon propisuje da zaposleni ima pravo na godišnji odmor u trajanju od najmanje 20 radnih dana [4].</pre>
+      <ol><li><b>Ugovor:</b> 22 dana [1]</li><li><b>Aneks to menja:</b> važi 18 dana [2][3]</li><li><b>Pravni propust:</b> zakon traži najmanje 20 [4]</li></ol>
+      <p class="small"><code>citations: [1,2,3,4]</code> · oko 10,9 s · 1.007 ulaznih + 159 izlaznih tokena. Jedno pokretanje uživo; formulacija može da varira.</p></div>
+    <div class="card bad"><span class="tag bad">B · van obima · answered: false</span>
+      <h3>Kolika je stopa PDV-a u Srbiji? <span class="small">(pitano nad Zakonom o radu)</span></h3>
+      <pre>Nisam pronašao odgovor u dokumentima.</pre>
+      <p>Pretraga i dalje vraća pet najbližih odlomaka, ali nijedan nije o PDV-u. Modelu je rečeno da ne nagađa i da ne nudi srodne činjenice.</p>
+      <div class="steps"><span><code>answered: false</code></span><i>→</i><span><code>answer.flagged</code> webhook</span><i>→</i><span class="hot">tok trijaže</span></div>
+      <p class="small">Evaluacioni slučaj <code>oos-02</code> prošao je u završnom pokretanju. Fiksnu rečenicu trenutni API stavlja umesto čistog odbijanja (<code>localize_refusal()</code>).</p></div>
+  </div>
+  <h3>Zaštitne ograde</h3>
+  <div class="grid three">
+    <div class="card"><h3>Citat uz svaku rečenicu</h3><p>Odgovor bez citata ne računa se kao odgovor.</p></div>
+    <div class="card"><h3>Aneks jači od ugovora</h3><p>Uputstvo nalaže da se navede vrednost iz aneksa, pomene original i istaknu odredbe ispod zakona.</p></div>
+    <div class="card"><h3>Ispravka pogrešne pretpostavke</h3><p>„Pošto zakon dozvoljava probni rad od godinu dana…“ se ispravlja: najviše je 6 meseci.</p></div>
+  </div>
+  <div class="plain"><b>Iskreno o granicama.</b> Ove ograde su uputstvo i provere po obrascima. Dobro su prošle na testu, ali nisu dokaz, i zato čovek odobrava sve što izlazi iz firme.</div>
+</div></section>
+
+<section class="slide" data-title="Provera usklađenosti"><div class="wrap">
+  <div class="kicker">5 · POST /documents/{id}/audit</div>
+  <h2>AI čita ugovor. Običan kod presuđuje.</h2>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 150" role="img" aria-label="Tekst ugovora ide u LLM, koji vraća strukturirana polja proverena strogom šemom; deterministička Python pravila porede ih sa zakonskim granicama i daju prekršaje.">
+    <rect class="box" x="10" y="40" width="160" height="70" rx="8"/><text class="b" x="90" y="72" text-anchor="middle">Tekst aneksa</text><text class="s" x="90" y="92" text-anchor="middle">prvih 12.000 znakova</text>
+    <path class="wire" d="M170 75H228"/>
+    <rect class="box a" x="230" y="40" width="190" height="70" rx="8"/><text class="b" x="325" y="72" text-anchor="middle">1. faza: LLM čita</text><text class="s" x="325" y="92" text-anchor="middle">„prepiši kako piše“</text>
+    <path class="wire" d="M420 75H478"/>
+    <rect class="box w" x="480" y="40" width="150" height="70" rx="8"/><text class="b" x="555" y="72" text-anchor="middle">Stroga šema</text><text class="s" x="555" y="92" text-anchor="middle">loš odgovor = 502</text>
+    <path class="wire" d="M630 75H688"/>
+    <rect class="box g" x="690" y="40" width="170" height="70" rx="8"/><text class="b" x="775" y="72" text-anchor="middle">2. faza: pravila</text><text class="s" x="775" y="92" text-anchor="middle">app/compliance.py</text>
+    <path class="wire" d="M860 75H908"/>
+    <text class="b" x="950" y="72" text-anchor="middle">prekršaji</text><text class="s" x="950" y="92" text-anchor="middle">+ član</text>
+  </svg>
+  <figcaption>Model nikad ne odlučuje šta je zakonito.</figcaption>
+  </figure>
+  <div class="grid">
+    <div class="card acc"><h3>Stvarni odgovor za <code>aneks_ugovora_ana_jovic.txt</code> (skraćen)</h3>
+<pre>"extracted": {
+  "document_type": "annex",
+  "employee_name": "Ana Jović",
+  "gross_salary": 205000.0,
+  <mark>"annual_leave_days": 18</mark>,
+  "signing_date": "2026-08-20",
+  "amends_contract_date": "2025-03-15" },
+"violations": [{
+  "code": "conflicts_with_law",
+  "actual_value": 18,
+  "legal_limit": "at least 20 working days",
+  "law_reference": "Zakon o radu, čl. 69" }],
+"has_violations": true</pre></div>
+    <div class="card"><h3>Isprobajte pravilo</h3>
+      <label for="leave">Godišnji odmor upisan u dokument: <b id="lv">18</b> radnih dana</label>
+      <input type="range" id="leave" min="10" max="30" value="18">
+      <div><span class="tag bad" id="verdict">prekršaj: ispod zakonskog minimuma (čl. 69)</span></div>
+      <div class="scroll"><table><tr><th>Polje</th><th>Dozvoljeno</th><th>Član</th></tr>
+      <tr><td>godišnji odmor</td><td>najmanje 20 radnih dana</td><td>čl. 69</td></tr>
+      <tr><td>probni rad</td><td>najviše 6 meseci</td><td>čl. 36</td></tr>
+      <tr><td>na određeno</td><td>najviše 24 meseca</td><td>čl. 37</td></tr>
+      <tr><td>otkazni rok zaposlenog</td><td>15–30 dana</td><td>čl. 178</td></tr></table></div>
+      <p class="small">Proverava se i: nedostajuća obavezna polja, format PIB-a, nepostojeći ili pogrešno poređani datumi.</p></div>
+  </div>
+  <div class="plain"><b>Zajednička pravila, poznat nedostatak.</b> Grupna provera <code>scripts/validate_data.py</code> koristi ista pravila. Druga namerna greška u aneksu (poziva se na ugovor od 15.03.<b>2025</b>, a pravi je iz 2026) traži poređenje dva dokumenta, pa je danas hvata samo grupna provera.</div>
+</div></section>
+
+<section class="slide" data-title="n8n čvorovi"><div class="wrap">
+  <div class="kicker">6 · Unutar n8n-nodes-legal-rag 0.2.0</div>
+  <h2>Dva TypeScript čvora: jedan radi, drugi sluša</h2>
+  <div class="grid">
+    <div class="card acc"><h3><code>LegalRag</code>: akcije</h3><ul><li><b>Question → Ask</b>: odgovor, <code>answered</code>, samo citirani odlomci</li><li><b>Passage → Search</b></li><li><b>Document → Upload / Get Many / Delete</b></li><li><b>Document → Audit Contract</b>: <code>has_violations</code> spreman za IF čvor</li></ul><p class="small">Može da se koristi i kao alat AI Agenta.</p></div>
+    <div class="card ok"><h3><code>LegalRagTrigger</code>: događaji</h3><ul><li><code>document.indexed</code></li><li><code>document.deleted</code></li><li><code>answer.flagged</code></li></ul><p>API zove n8n čim se nešto desi. Bez prozivanja.</p><p class="small">Kredencijal <code>Legal RAG API</code> drži osnovnu adresu i API ključ (<code>X-API-Key</code>).</p></div>
+  </div>
+  <h3>Životni ciklus: isprobajte</h3>
+  <div class="row"><button id="pub">Objavi tok</button><button id="send" disabled>API šalje događaj</button><button id="tamper" disabled>Falsifikovan zahtev</button><button id="unpub" disabled>Povuci objavu</button></div>
+  <pre id="log" aria-live="polite">Tok nije objavljen. API nema pretplatu za njega.</pre>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 150" role="img" aria-label="API potpisuje sirovo telo poruke zajedničkom tajnom; okidač ponovo računa potpis i prihvata samo potpuno poklapanje.">
+    <rect class="box a" x="10" y="35" width="250" height="85" rx="8"/><text class="b" x="135" y="65" text-anchor="middle">API: app/webhooks.py</text><text class="s" x="135" y="85" text-anchor="middle">pečat = HMAC-SHA256(tajna, telo)</text><text class="s" x="135" y="103" text-anchor="middle">X-Legal-RAG-Signature: sha256=…</text>
+    <path class="wire" d="M260 77H728"/><text x="495" y="65" text-anchor="middle">telo + zaglavlje sa potpisom</text><text class="s" x="495" y="100" text-anchor="middle">sama tajna nikad ne putuje uz isporuku</text>
+    <rect class="box g" x="730" y="35" width="260" height="85" rx="8"/><text class="b" x="860" y="65" text-anchor="middle">Okidač: signature.ts</text><text class="s" x="860" y="85" text-anchor="middle">ponovo računa i poredi</text><text class="s" x="860" y="103" text-anchor="middle">poklapa se: pokreni · inače: 401</text>
+  </svg>
+  <figcaption>Kao voštani pečat: pismo svako može da vidi, ali zapečatiti ga može samo onaj ko ima tajnu.</figcaption>
+  </figure>
+  <div class="grid">
+    <div class="card"><h3>Pouzdana isporuka</h3><p>Šalje se u pozadini i beleži u Postgres, do 4 pokušaja (pauze 1, 2, 4 s) kod mrežnih grešaka, 5xx, 408 i 429. Isporuke na čekanju nastavljaju se posle restarta. Stalni <code>X-Legal-RAG-Delivery</code> omogućava primaocu da prepozna ponavljanje.</p></div>
+    <div class="card"><h3>Samopopravka</h3><p><code>checkExists</code> zadržava registraciju samo ako se poklapaju broj, sačuvana tajna i događaji. Inače briše zastarelu, a <code>create</code> registruje iznova.</p></div>
+  </div>
+</div></section>
+
+<section class="slide" data-title="Šest radnih tokova"><div class="wrap">
+  <div class="kicker">7 · n8n radni tokovi</div>
+  <h2>Model piše nacrt. Čovek odobrava.</h2>
+  <div class="grid three">
+    <div class="card ok"><span class="tag ok">aktivan</span><h3>Indeksiran dokument → provera po Zakonu o radu</h3><div class="steps"><span>okidač: <code>document.indexed</code></span><i>↓</i><span>Audit Contract</span><i>↓</i><span>krši zakon?</span><i>↓</i><span>Slack <code>#legal-compliance</code></span><span>+ tabela provera</span></div><p class="small">Čovek odlučuje šta sa svakim nalazom.</p></div>
+    <div class="card ok"><span class="tag ok">aktivan</span><h3>Pitanje bez odgovora → trijaža u Slacku</h3><div class="steps"><span>okidač: <code>answer.flagged</code></span><i>↓</i><span>pitanje + odlomci</span><i>↓</i><span class="hot">Slack <code>#legal-triage</code></span></div><p class="small">Čovek odgovara na ono što asistent nije mogao.</p></div>
+    <div class="card ok"><span class="tag ok">aktivan</span><h3>Pitanja i odgovori preko webhooka</h3><div class="steps"><span>POST sa pitanjem</span><i>↓</i><span class="hot">Header Auth <code>X-Webhook-Key</code></span><i>↓</i><span>Ask</span><i>↓</i><span>JSON sa citatima ili 422</span></div><p class="small">Zaključan: otvoren webhook bi svakome dao da troši LLM kvotu. Odgovor ide direktno pozivaocu.</p></div>
+    <div class="card warn"><span class="tag warn">nije objavljen</span><h3>Prijem ugovora → spisak stavki → tabela</h3><div class="steps"><span>okidač: formular</span><i>↓</i><span>Upload</span><i>↓</i><span>kontrolna pitanja</span><i>↓</i><span>red u Google Sheets</span></div><p class="small">Čovek pregleda red. Spisak specifičan za firmu menja se u samom toku.</p></div>
+    <div class="card warn"><span class="tag warn">nije objavljen</span><h3>Mejl → nacrt → pregled u Slacku → odgovor</h3><div class="steps"><span>okidač: nov mejl (IMAP)</span><i>↓</i><span>nacrt odgovora</span><i>↓</i><span class="hot">odobrenje u <code>#legal-review</code></span><i>↓</i><span>slanje odgovora</span></div><p class="small">Bez odgovora ide u <code>#legal-escalations</code>. Ništa se ne šalje bez odobrenja.</p></div>
+    <div class="card ok"><span class="tag ok">aktivan</span><h3>Hvatač grešaka</h3><div class="steps"><span>okidač: padne bilo koji Legal RAG tok</span><i>↓</i><span class="hot">tabela <code>Legal RAG errors</code></span></div><p class="small">Beleži tok, čvor koji je pao, poruku i adresu izvršavanja.</p></div>
+  </div>
+  <p class="small">Status objave pročitan sa žive instance 4. decembra 2026. Prema README-u, čvorovi za Slack, mejl i tabele ostaju isključeni ili bez kredencijala dok se ne povežu pravi nalozi. Pet tokova isporučeno je kao JSON u <code>n8n-nodes-legal-rag/examples/</code>; hvatač grešaka postoji na instanci.</p>
+</div></section>
+
+<section class="slide" data-title="Evaluacija"><div class="wrap">
+  <div class="kicker">Kako znamo da radi</div>
+  <h2>Ispit od 100 pitanja, ocenjen i sa uzrokom svake greške</h2>
+  <div class="scroll"><table>
+    <tr><th>Mera</th><th>Polazno</th><th>Posle ispravki</th></tr>
+    <tr><td>Ukupno prošlo</td><td>91/100</td><td><b>98/100</b></td></tr>
+    <tr><td>Tačni odgovori (gde postoji odgovor)</td><td>80/87</td><td><b>85/87</b></td></tr>
+    <tr><td>Ispravna odbijanja (gde ga nema)</td><td>12/13</td><td><b>13/13</b></td></tr>
+    <tr><td>Citira očekivani odlomak</td><td>84/87</td><td><b>87/87</b></td></tr>
+    <tr><td>Pravi odlomak među prvih 5</td><td>87/87</td><td><b>87/87</b></td></tr>
+  </table></div>
+  <div class="grid">
+    <div class="card"><h3>Pouka</h3><p>Pretraga nikad nije bila problem. Svaka greška nastala je pošto je pravi odlomak već pronađen, pa su ispravke išle u uputstvo, obradu podataka i pravila odbijanja.</p></div>
+    <div class="card"><h3>Pošteno čitanje brojeva</h3><p>5 od 7 poena donele su izmene sistema, 2 ispravka samog testa. Poslednje dve greške ispravljene su u v0.2.0 i proverene na 21 najizloženijem slučaju (21/21); svih 100 nije ponovo pokrenuto.</p></div>
+  </div>
+  <div class="plain"><b>Za donosioce odluka:</b> 98% i dalje znači da otprilike 1 odgovor od 50 može biti pogrešan. Citati ubrzavaju proveru, a odobrenje je čini bezbednom.</div>
+</div></section>
+
+<section class="slide" data-title="Učvršćivanje"><div class="wrap">
+  <div class="kicker">8 · Učvršćivanje za produkciju (PR #5 i PR #6)</div>
+  <h2>Svaka zaštita zatvara jedan način tihog otkaza</h2>
+  <div class="scroll"><table>
+    <tr><th>Šta može da pođe po zlu</th><th>Šta to sada sprečava</th></tr>
+    <tr><td>CRLF i LF kopije indeksirane dvaput</td><td><code>text_hash</code> pri otpremanju, provera duplikata u preflight-u</td></tr>
+    <tr><td>Neko falsifikuje događaj ka n8n-u</td><td>HMAC potpis na svakoj isporuci, inače 401</td></tr>
+    <tr><td>Potpisivanje u Pythonu i TypeScriptu se raziđe</td><td>Isti fiksni test vektor u <code>tests/test_webhooks.py</code> i <code>test/answers.test.mjs</code></td></tr>
+    <tr><td>n8n je nakratko nedostupan</td><td>Ponovni pokušaji, dnevnik isporuka, nastavak posle restarta</td></tr>
+    <tr><td>Tok padne usred noći</td><td>Hvatač grešaka upisuje to u tabelu</td></tr>
+    <tr><td>Nepoznat poziva API ili webhook</td><td><code>API_KEY</code> i <code>X-Webhook-Key</code></td></tr>
+    <tr><td>Objavljivanje nad pokvarenom instalacijom</td><td><code>python -m scripts.preflight_check</code>, izlazni kod 1 pri grešci</td></tr>
+  </table></div>
+  <div class="grid">
+    <div class="card ok"><h3>Preflight, pokrenut nad živim sistemom</h3><pre>PASS  health
+PASS  duplicates
+PASS  webhooks
+PASS  audit (dry run)
+  · ugovor ana_jovic: bez nalaza
+  · ugovor nikola_ilic: bez nalaza
+  · aneks: godišnji odmor ispod zakonskog
+    minimuma od 20 radnih dana (čl. 69);
+    u dokumentu piše 18</pre><p class="small">Izlaz skraćen, nalazi prevedeni. Probna provera ne zove LLM i navedeni nalazi je ne obaraju. <code>make check</code> = testovi + ponovna izgradnja + preflight; CI takođe pokreće preflight.</p></div>
+    <div class="card"><h3>Mreža testova</h3><div class="row"><div class="big">117</div><span>pytest testova (Python API)</span></div><div class="row"><div class="big">13</div><span>Node testova: 8 jediničnih + 5 od kraja do kraja</span></div><p>Test od kraja do kraja pokreće pravi API nad privremenom bazom sa lažnim LLM-om i vozi izgrađene čvorove: registracija → otpremanje → provera potpisa → označavanje → provera ugovora → odjava.</p></div>
+  </div>
+  <div class="plain"><b>Još otvoreno (plan razvoja):</b> ponovno rangiranje, pitanja preko više članova, poređenje dokumenata u proveri, pravila za druge zakone i strimovanje odgovora.</div>
+</div></section>
+
+<section class="slide" data-title="Claude MCP i demo"><div class="wrap">
+  <div class="kicker">9 · Claude MCP i demonstracija uživo</div>
+  <h2>Upravljajte radnim tokovima tako što pitate Claude-a</h2>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 120" role="img" aria-label="Claude Desktop preko HTTPS-a i Cloudflare tunela dolazi do MCP servera na sopstvenoj n8n instanci.">
+    <rect class="box a" x="10" y="25" width="200" height="70" rx="8"/><text class="b" x="110" y="65" text-anchor="middle">Claude Desktop</text>
+    <path class="wire" d="M210 60H388"/><text class="s" x="300" y="48" text-anchor="middle">MCP preko HTTPS-a</text>
+    <rect class="box w" x="390" y="25" width="220" height="70" rx="8"/><text class="b" x="500" y="65" text-anchor="middle">Cloudflare tunel</text>
+    <path class="wire" d="M610 60H738"/>
+    <rect class="box g" x="740" y="25" width="250" height="70" rx="8"/><text class="b" x="865" y="55" text-anchor="middle">n8n na svom serveru</text><text class="s" x="865" y="76" text-anchor="middle">/mcp-server/http</text>
+  </svg>
+  <figcaption>Adresa: <code>https://n8n.savicdev.com/mcp-server/http</code>. Tunel izlaže kućni server bez otvaranja portova na ruteru.</figcaption>
+  </figure>
+  <p>MCP (Model Context Protocol) je standardni priključak kojim AI asistent koristi alate. Preko n8n MCP servera Claude može da <b>pronađe i pregleda</b> tokove, <b>proveri</b> izmene i <b>pokrene</b> ih. Svih šest Legal RAG tokova označeno je kao dostupno za MCP. Taj pristup je moćan: njegov token čuvajte kao administratorsku lozinku.</p>
+  <h3>Demonstracija od 5 minuta</h3>
+  <div class="scroll"><table>
+    <tr><th>#</th><th>Uradite</th><th>Pokažite</th></tr>
+    <tr><td>1</td><td>Pokrenite preflight</td><td>četiri PASS reda</td></tr>
+    <tr><td>2</td><td>Zatražite od Claude-a spisak Legal RAG tokova</td><td>MCP dopire do žive instance</td></tr>
+    <tr><td>3</td><td>Ponovo otpremite Anin ugovor sačuvan sa CRLF krajevima redova</td><td>409, nijedan token nije potrošen</td></tr>
+    <tr><td>4</td><td>Pitajte za odmor uz izabrane ugovor, aneks i zakon</td><td>22 → 18 → ispod 20, sa citatima</td></tr>
+    <tr><td>5</td><td>Otpremite <em>izmenjenu</em> kopiju aneksa</td><td>okidač se pali, provera navodi čl. 69</td></tr>
+    <tr><td>6</td><td>Postavite pitanje o PDV-u</td><td>odbijanje i izvršavanje trijaže</td></tr>
+    <tr><td>7</td><td>Otvorite <code>GET /webhooks/{id}/deliveries</code></td><td>dokaz da je svaki događaj isporučen</td></tr>
+  </table></div>
+  <p class="small">Koraci 5 i 6 prave stvarne podatke i izvršavanja. Posle obrišite test kopiju i prethodno proverite koji su Slack čvorovi povezani.</p>
+</div></section>
+
+<section class="slide" data-title="Zaključak"><div class="wrap">
+  <div class="kicker">Zaključak</div>
+  <h2>Pet ideja za pamćenje</h2>
+  <div class="grid">
+    <div class="card acc"><h3>Prvo pronađi, pa piši</h3><p>Odgovori dolaze iz pronađenih odlomaka i upućuju na njih.</p></div>
+    <div class="card acc"><h3>Poštuj oblik dokumenta</h3><p>Članovi, oba pisma i krajevi redova obrađuju se pre nego što AI vidi tekst.</p></div>
+    <div class="card acc"><h3>AI čita, kod presuđuje</h3><p>Zakonske granice zapisane su kao pravila koja pravnik može da pregleda.</p></div>
+    <div class="card acc"><h3>Integraciju gradi jednom</h3><p>Čvor za ono što treba svakom toku; proces klijenta ostaje u toku.</p></div>
+    <div class="card warn"><h3>Odluka ostaje na čoveku</h3><p>Pitanja bez odgovora, prekršaji i odgovori mejlom završavaju kod čoveka.</p></div>
+  </div>
+  <div class="scroll"><table>
+    <tr><th>Pojam</th><th>Značenje</th></tr>
+    <tr><td>Odlomak (chunk)</td><td>Jedan deo dokumenta, obično jedan član</td></tr>
+    <tr><td>Vektorski prikaz (embedding)</td><td>Koordinate odlomka na mapi značenja</td></tr>
+    <tr><td>Webhook</td><td>Poruka koju jedan sistem šalje drugom kad se nešto desi</td></tr>
+    <tr><td>HMAC potpis</td><td>Pečat zaštićen od falsifikovanja, napravljen zajedničkom tajnom</td></tr>
+    <tr><td>MCP</td><td>Standardni način da AI asistent koristi alate</td></tr>
+  </table></div>
+</div></section>
+</main>
+<nav aria-label="Kontrole slajdova">
+  <button id="prev">← Nazad</button>
+  <select id="jump" aria-label="Skoči na slajd"></select>
+  <span id="count"></span>
+  <button id="themeBtn">Svetlo / tamno</button>
+  <button id="next">Dalje →</button>
+</nav>
+<script>
+const $=id=>document.getElementById(id), deck=$('deck'), slides=[...deck.children];
+let cur=0;
+slides.forEach((s,i)=>$('jump').add(new Option(`${i+1}. ${s.dataset.title}`,i)));
+function show(i){cur=i;$('fill').style.width=(i+1)/slides.length*100+'%';$('count').textContent=`${i+1} / ${slides.length}`;$('jump').value=i;$('prev').disabled=i===0;$('next').disabled=i===slides.length-1;slides.forEach((s,n)=>s.inert=n!==i);}
+function go(i){i=Math.max(0,Math.min(slides.length-1,i));show(i);deck.scrollTo({left:i*deck.clientWidth,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});history.replaceState(null,'','#slide-'+(i+1));}
+let t;deck.addEventListener('scroll',()=>{clearTimeout(t);t=setTimeout(()=>show(Math.round(deck.scrollLeft/deck.clientWidth)),120)});
+$('prev').onclick=()=>go(cur-1);$('next').onclick=()=>go(cur+1);$('jump').onchange=e=>go(+e.target.value);
+addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)||e.altKey||e.ctrlKey||e.metaKey)return;
+  const to={ArrowRight:cur+1,PageDown:cur+1,ArrowLeft:cur-1,PageUp:cur-1,Home:0,End:slides.length-1}[e.key];
+  if(to!==undefined){e.preventDefault();go(to)}});
+function fromHash(){const m=location.hash.match(/^#slide-(\d+)$/);const i=m?Math.max(0,Math.min(slides.length-1,m[1]-1)):0;show(i);deck.scrollLeft=i*deck.clientWidth}
+addEventListener('hashchange',fromHash);addEventListener('resize',()=>deck.scrollLeft=cur*deck.clientWidth);fromHash();
+$('themeBtn').onclick=()=>{const r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=dark?'light':'dark'};
+
+const INFO={people:'Dokumenti (PDF, DOCX, TXT, MD) i pitanja na srpskom (latinica ili ćirilica) ili engleskom, sa veb stranice, preko API-ja ili iz n8n-a.',
+api:'FastAPI: unosi dokumente, pretražuje, odgovara sa citatima, proverava ugovore i šalje događaje.',
+llm:'Bilo koji OpenAI-kompatibilan provajder. Pravi vektore, piše utemeljene odgovore i izvlači polja ugovora. Tekst dokumenata se šalje njemu.',
+db:'Čuva dokumente, odlomke i njihove vektore, keš vektora, pretplate na webhookove i svaki pokušaj isporuke.',
+n8n:'Izvršava radne tokove pomoću objavljenog community čvora: akcije zovu API, okidač prima njegove potpisane događaje.',
+human:'Odobrava odgovore, rešava pitanja bez odgovora i postupa po nalazima o usklađenosti.',
+claude:'Povezuje se na n8n preko njegovog MCP servera da pregleda, proveri i pokrene radne tokove.'};
+document.querySelectorAll('.node').forEach(n=>{n.setAttribute('role','button');
+  const pick=()=>{document.querySelectorAll('.node').forEach(x=>x.classList.toggle('on',x===n));$('info').textContent=INFO[n.dataset.i]};
+  n.onclick=pick;n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}}});
+
+function copy(win){$('lf').setAttribute('aria-pressed',!win);$('crlf').setAttribute('aria-pressed',win);
+  $('size').textContent=win?'1626 B':'1590 B';$('fh').textContent=win?'33c3e2b790fc9b6e…':'66338c01973852b1…';
+  $('fv').textContent=win?'izgleda kao nov fajl':'poklapa se sa sačuvanim';$('fv').className='tag '+(win?'bad':'ok');$('fcard').className='card '+(win?'bad':'')}
+$('lf').onclick=()=>copy(false);$('crlf').onclick=()=>copy(true);
+
+$('leave').oninput=e=>{const v=+e.target.value,ok=v>=20;$('lv').textContent=v;$('verdict').className='tag '+(ok?'ok':'bad');$('verdict').textContent=ok?'prolazi ovo pravilo (čl. 69)':'prekršaj: ispod zakonskog minimuma (čl. 69)'};
+
+function life(on,text){$('pub').disabled=on;['send','tamper','unpub'].forEach(i=>$(i).disabled=!on);$('log').textContent=text}
+$('pub').onclick=()=>life(true,'checkExists → GET /webhooks: nema važeće registracije\ncreate      → POST /webhooks { url, events }\n              n8n čuva vraćeni broj i tajnu (u celosti se vidi samo sada)');
+$('send').onclick=()=>life(true,'API → POST na adresu radnog toka\n      X-Legal-RAG-Event: document.indexed\n      X-Legal-RAG-Signature: sha256=…\nOkidač ponovo računa potpis: poklapa se → tok se pokreće');
+$('tamper').onclick=()=>life(true,'Neko šalje POST na istu adresu bez tajne\nPotpis nedostaje ili se razlikuje → 401, tok se ne pokreće');
+$('unpub').onclick=()=>life(false,'delete → DELETE /webhooks/{id}  (već obrisano računa se kao uspeh)\nSačuvani broj i tajna se brišu.');
+</script>
+</body>
+</html>

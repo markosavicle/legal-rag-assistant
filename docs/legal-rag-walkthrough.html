@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legal RAG Walkthrough</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<style>
+/* layout: horizontal scroll-snap deck, fixed top progress bar and bottom controls; slides scroll vertically */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#142033; --muted:#56647a; --line:#d5dce6;
+  --accent:#1f4fbf; --accent-soft:#e6edfc; --ok:#146c4a; --ok-soft:#e2f3eb;
+  --bad:#b0252f; --bad-soft:#fbe8e9; --warn:#8a5a00; --warn-soft:#fdf1d8;
+  --display:"Source Serif 4",Georgia,serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e1420; --panel:#161f30; --ink:#e7ecf5; --muted:#9dabc2; --line:#2b3850;
+  --accent:#86a9ff; --accent-soft:#1d2a4a; --ok:#6fd3a8; --ok-soft:#132f27;
+  --bad:#ff9199; --bad-soft:#391c24; --warn:#f0c368; --warn-soft:#332a14; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0e1420; --panel:#161f30; --ink:#e7ecf5; --muted:#9dabc2; --line:#2b3850;
+  --accent:#86a9ff; --accent-soft:#1d2a4a; --ok:#6fd3a8; --ok-soft:#132f27;
+  --bad:#ff9199; --bad-soft:#391c24; --warn:#f0c368; --warn-soft:#332a14; color-scheme:dark;}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--body);display:flex;flex-direction:column;overflow:hidden}
+#bar{height:5px;background:var(--line);flex:none}
+#fill{height:100%;width:0;background:var(--accent);transition:width .25s}
+#deck{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
+#deck::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;min-width:0;height:100%;overflow-y:auto;scroll-snap-align:start;padding:28px 20px 40px}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.kicker{font:600 12px var(--mono);color:var(--accent)}
+h1{font:700 clamp(30px,5vw,52px)/1.1 var(--display);text-wrap:balance}
+h2{font:700 clamp(23px,3.2vw,34px)/1.18 var(--display);text-wrap:balance}
+h3{font:600 15px var(--body)}
+.lead{font-size:17px;color:var(--muted);max-width:68ch}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.grid.three{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:9px;min-width:0}
+.card.ok{border-top:4px solid var(--ok)} .card.bad{border-top:4px solid var(--bad)} .card.acc{border-top:4px solid var(--accent)} .card.warn{border-top:4px solid var(--warn)}
+.plain{background:var(--accent-soft);border-radius:8px;padding:12px 16px}
+.plain b{color:var(--accent)}
+p,li{max-width:75ch} ul,ol{padding-left:20px} li+li{margin-top:4px}
+.small{font-size:13px;color:var(--muted)}
+code{font-family:var(--mono);font-size:.88em;overflow-wrap:anywhere}
+pre{font:12.5px/1.6 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:11px;white-space:pre-wrap;overflow-wrap:anywhere}
+mark{background:var(--warn-soft);color:inherit;border-radius:3px;padding:0 3px}
+.tag{display:inline-block;font:600 11.5px var(--mono);padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+.tag.ok{background:var(--ok-soft);color:var(--ok)} .tag.bad{background:var(--bad-soft);color:var(--bad)} .tag.warn{background:var(--warn-soft);color:var(--warn)}
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.steps span{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:13px}
+.steps i{color:var(--muted);font-style:normal}
+.steps span.hot{border-color:var(--accent);background:var(--accent-soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted)}
+figure{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+figure svg{display:block;width:100%;min-width:680px;height:auto;color:var(--ink);font-family:var(--body)}
+figcaption{font-size:13px;color:var(--muted);margin-top:8px}
+.box{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.box.a{fill:var(--accent-soft);stroke:var(--accent)} .box.g{fill:var(--ok-soft);stroke:var(--ok)} .box.w{fill:var(--warn-soft);stroke:var(--warn)}
+svg text{fill:currentColor;font-size:13px} svg text.s{font-size:11px;fill:var(--muted)} svg text.b{font-weight:600}
+.wire{fill:none;stroke:var(--muted);stroke-width:1.5;marker-end:url(#arrow)}
+.node{cursor:pointer} .node:hover .box,.node:focus-visible .box,.node.on .box{stroke:var(--accent);stroke-width:3}
+.node:focus{outline:none}
+button{font:500 13px var(--body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 13px;cursor:pointer}
+button:hover{border-color:var(--accent)} button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input[type=range]{accent-color:var(--accent);width:min(100%,320px)}
+.hit{display:grid;grid-template-columns:34px 1fr;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.hit .n{font:600 15px var(--mono);color:var(--accent)}
+.meter{height:4px;background:var(--line);border-radius:4px;margin-top:6px}
+.meter div{height:100%;background:var(--accent);border-radius:4px}
+.big{font:700 30px var(--display);font-variant-numeric:tabular-nums}
+nav{flex:none;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--line);background:var(--panel)}
+nav select{font:13px var(--body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px;min-width:0;flex:0 1 330px}
+#count{font:13px var(--mono);color:var(--muted)}
+@media (prefers-reduced-motion:reduce){#fill{transition:none}}
+@media (max-width:520px){#themeBtn,#count{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs></svg>
+<div id="bar"><div id="fill"></div></div>
+<main id="deck">
+
+<section class="slide" data-title="Start here"><div class="wrap">
+  <div class="kicker">Legal RAG Assistant + n8n-nodes-legal-rag · v0.2.0 and hardening</div>
+  <h1>Ask a contract a question. Get an answer you can check.</h1>
+  <p class="lead">A self-hosted assistant that reads Serbian laws and contracts, answers with numbered sources, says when it does not know, checks contracts against the Labour Law, and hands the result to people through n8n.</p>
+  <div class="grid three">
+    <div class="card ok"><div class="big">98 / 100</div><p>test questions answered correctly <em>and</em> citing the right passage.</p></div>
+    <div class="card ok"><div class="big">0</div><p>hallucinated answers in that run, as judged by a second model.</p></div>
+    <div class="card ok"><div class="big">13 / 13</div><p>unanswerable questions correctly refused.</p></div>
+  </div>
+  <p class="small">From one run of <code>eval/testset.jsonl</code> on four documents (<code>eval/runs/final/report.md</code>). Test-set numbers, not production measurements.</p>
+  <div class="plain"><b>The running example.</b> Ana Jović (a fictional employee) has a contract giving <b>22</b> days of annual leave, an annex changing it to <b>18</b>, and the Labour Law says at least <b>20</b>. Follow that one conflict through the whole system.</div>
+  <p class="small">Move with <kbd>←</kbd> <kbd>→</kbd>, the buttons below, or swipe. Long slides scroll down.</p>
+</div></section>
+
+<section class="slide" data-title="The big picture"><div class="wrap">
+  <div class="kicker">1 · End-to-end architecture</div>
+  <h2>Documents go in. Cited answers, audits and events come out.</h2>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 400" role="group" aria-label="Documents and questions enter the FastAPI service, which uses PostgreSQL with pgvector and an LLM. It sends signed webhooks to n8n, whose workflows involve people. Claude connects to n8n over MCP. Select a box to read what it does.">
+    <path class="wire" d="M150 85H243"/><text class="s" x="160" y="76">upload, ask</text>
+    <path class="wire" d="M310 125V268"/><path class="wire" d="M340 270V127"/><text class="s" x="215" y="200">store, search</text>
+    <path class="wire" d="M455 65H568"/><path class="wire" d="M570 100H457"/><text class="s" x="468" y="56">embed, answer</text><text class="s" x="484" y="116">extract fields</text>
+    <path class="wire" d="M430 125L558 235"/><text class="s" x="505" y="168">signed webhooks</text>
+    <path class="wire" d="M560 272L397 127"/><text class="s" x="372" y="215">REST + X-API-Key</text>
+    <path class="wire" d="M770 245H838"/><text class="s" x="780" y="236">drafts</text>
+    <path class="wire" d="M670 345V297"/><text class="s" x="680" y="328">MCP</text>
+    <g class="node" tabindex="0" data-i="people"><rect class="box" x="20" y="55" width="130" height="60" rx="8"/><text class="b" x="85" y="82" text-anchor="middle">Documents</text><text class="s" x="85" y="100" text-anchor="middle">+ questions</text></g>
+    <g class="node" tabindex="0" data-i="api"><rect class="box a" x="245" y="45" width="210" height="80" rx="8"/><text class="b" x="350" y="78" text-anchor="middle">FastAPI service</text><text class="s" x="350" y="98" text-anchor="middle">app/main.py</text></g>
+    <g class="node" tabindex="0" data-i="llm"><rect class="box" x="570" y="45" width="200" height="80" rx="8"/><text class="b" x="670" y="78" text-anchor="middle">LLM provider</text><text class="s" x="670" y="98" text-anchor="middle">OpenAI-compatible API</text></g>
+    <g class="node" tabindex="0" data-i="db"><rect class="box" x="230" y="270" width="220" height="75" rx="8"/><text class="b" x="340" y="302" text-anchor="middle">PostgreSQL + pgvector</text><text class="s" x="340" y="322" text-anchor="middle">chunks, cache, webhooks</text></g>
+    <g class="node" tabindex="0" data-i="n8n"><rect class="box g" x="560" y="210" width="210" height="85" rx="8"/><text class="b" x="665" y="238" text-anchor="middle">n8n (self-hosted)</text><text class="s" x="665" y="258" text-anchor="middle">n8n-nodes-legal-rag (npm)</text><text class="s" x="665" y="276" text-anchor="middle">6 workflows</text></g>
+    <g class="node" tabindex="0" data-i="human"><rect class="box w" x="840" y="210" width="140" height="70" rx="8"/><text class="b" x="910" y="240" text-anchor="middle">A person</text><text class="s" x="910" y="260" text-anchor="middle">Slack, email, sheet</text></g>
+    <g class="node" tabindex="0" data-i="claude"><rect class="box" x="590" y="345" width="160" height="50" rx="8"/><text class="b" x="670" y="375" text-anchor="middle">Claude Desktop</text></g>
+  </svg>
+  <figcaption id="info" aria-live="polite">Select any box to see what it does.</figcaption>
+  </figure>
+  <div class="grid">
+    <div class="card acc"><h3>In plain words</h3><p>The assistant is a librarian with a strict rule: find the pages first, then answer only from those pages. n8n is the courier that carries results to the people who decide.</p></div>
+    <div class="card"><h3>For engineers</h3><p>Python + FastAPI, Postgres + pgvector, any OpenAI-compatible LLM (this deployment: <code>gemini-3.5-flash-lite</code> and <code>gemini-embedding-001</code>). Webhooks flow API → n8n; node actions flow n8n → API. The business logic about documents lives behind the API.</p></div>
+  </div>
+</div></section>
+
+<section class="slide" data-title="Ingestion and chunking"><div class="wrap">
+  <div class="kicker">2 · How RAG works, step 1: ingestion</div>
+  <h2>A document is cut into passages that each keep their address</h2>
+  <p class="lead">RAG means "retrieval-augmented generation": look things up first, then write. Looking up only works if the library is cut into sensible pieces.</p>
+  <div class="steps"><span>extract text</span><i>→</i><span class="hot">fingerprint check</span><i>→</i><span class="hot">split at every Član / Члан</span><i>→</i><span>~800-character chunks</span><i>→</i><span>Cyrillic → Latin for search</span><i>→</i><span>embed (cached)</span><i>→</i><span>save to Postgres</span></div>
+  <div class="grid">
+    <div class="card acc"><h3><code>ugovor_o_radu_ana_jovic.txt</code> <span class="tag">11 chunks</span></h3>
+      <pre>Član 6.
+Zaposlena ima pravo na godišnji odmor u trajanju od <mark>22 radna dana</mark> u kalendarskoj godini.</pre>
+      <p class="small">Stored with: document id 2 · chunk number · no page (TXT) · original text · search text · word stems · embedding.</p></div>
+    <div class="card acc"><h3><code>Zakon o radu.pdf</code> <span class="tag">385 chunks</span></h3>
+      <pre>Члан 69.
+У свакој календарској години запослени има право на годишњи одмор у трајању утврђеном општим актом и уговором о раду, а <mark>најмање 20 радних дана</mark>. […]</pre>
+      <p class="small">Stored with: document id 1 · chunk 86 · <b>page 14</b> · the whole article fits in one chunk (392 characters).</p></div>
+  </div>
+  <h3>When an article is too long: overlap, and a label on the continuation</h3>
+  <div class="grid">
+    <div class="card"><span class="tag">Zakon o radu, Član 2 · first chunk (end)</span><pre>…посебним прописом није друкчије одређено.*
+<mark>Одредбе овог закона примењују се на запослене стране држављане и лица без држављанства који раде код послодавца на територији Републике Србије, ако законом није друкчије одређено.</mark></pre></div>
+    <div class="card"><span class="tag">next chunk (start)</span><pre><b>Члан 2. (наставак)</b>
+<mark>…се на запослене стране држављане и лица без држављанства који раде код послодавца на територији Републике Србије, ако законом није друкчије одређено.</mark>
+*Службени гласник РС, број 75/2014</pre></div>
+  </div>
+  <div class="plain"><b>Why it matters.</b> A chunk never mixes two articles, a sentence on a cut is not lost (about 150 characters repeat), and every piece still says which article it came from. Code: <code>chunk_document()</code> in <code>app/chunking.py</code>.</div>
+</div></section>
+
+<section class="slide" data-title="Duplicate fingerprint"><div class="wrap">
+  <div class="kicker">2b · Ingestion safety: text_hash</div>
+  <h2>Same contract, different computer, different bytes</h2>
+  <p class="lead">Windows ends lines with two invisible characters (CRLF), Linux with one (LF). A byte-level check sees two different files. The text fingerprint sees one document.</p>
+  <div class="row" role="group" aria-label="Which copy is being uploaded">
+    <button id="lf" aria-pressed="true">Linux copy (LF)</button><button id="crlf" aria-pressed="false">Windows copy (CRLF)</button>
+  </div>
+  <div class="grid three">
+    <div class="card"><h3>File size</h3><div class="big" id="size">1590 B</div></div>
+    <div class="card" id="fcard"><h3><code>file_hash</code>: raw bytes</h3><div class="big" id="fh" style="font:600 18px var(--mono)">66338c01973852b1…</div><span class="tag ok" id="fv">matches stored copy</span></div>
+    <div class="card ok"><h3><code>text_hash</code>: normalised text</h3><div style="font:600 18px var(--mono)">d517ee4427e63e19…</div><span class="tag ok">matches stored copy</span></div>
+  </div>
+  <p class="small">Real SHA-256 prefixes computed from <code>samples/ugovor_o_radu_ana_jovic.txt</code>; the LF values equal those stored for document 2.</p>
+  <div class="steps"><span>read file</span><i>→</i><span>compute both hashes</span><i>→</i><span class="hot">either one already stored? <b>409 "already indexed"</b></span><i>→</i><span>only otherwise: chunk and embed</span></div>
+  <div class="grid">
+    <div class="card bad"><h3>Without it</h3><p>The contract is indexed twice, embedding quota is spent, and a top-5 search can fill up with identical passages that push the law or the annex out.</p></div>
+    <div class="card ok"><h3>With it</h3><p>The upload is rejected <b>before any embedding call</b>. The n8n node treats a re-upload as safe to re-run. The preflight check also looks for duplicates already in the database.</p></div>
+  </div>
+  <p class="small"><code>text_hash()</code> normalises line endings and collapses all whitespace before hashing. Checked in <code>ingest_file()</code>, <code>app/ingest.py</code>. A changed word still counts as a new document.</p>
+</div></section>
+
+<section class="slide" data-title="Embeddings and retrieval"><div class="wrap">
+  <div class="kicker">3 · How RAG works, step 2: finding the right passages</div>
+  <h2>Embeddings are "meaning coordinates"</h2>
+  <p class="lead">Every chunk is placed on a giant map where texts about the same thing sit close together. A question is placed on the same map, and the nearest passages win.</p>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 270" role="img" aria-label="Illustration: the leave question lands near passages about annual leave and far from passages about salary or working from home.">
+    <ellipse class="box a" cx="330" cy="135" rx="270" ry="115" stroke-dasharray="6 5"/><text class="s" x="330" y="38" text-anchor="middle">neighbourhood: annual leave</text>
+    <circle cx="330" cy="135" r="9" style="fill:var(--accent)"/><text class="b" x="330" y="165" text-anchor="middle">question: Ana Jović, leave?</text>
+    <circle cx="185" cy="95" r="7" style="fill:var(--ok)"/><text x="185" y="80" text-anchor="middle">contract, čl. 6: 22 days</text>
+    <circle cx="475" cy="95" r="7" style="fill:var(--ok)"/><text x="475" y="80" text-anchor="middle">annex, čl. 4: 18 days</text>
+    <circle cx="240" cy="205" r="7" style="fill:var(--ok)"/><text x="245" y="227" text-anchor="middle">Zakon, Члан 69: ≥ 20 days</text>
+    <circle cx="780" cy="75" r="7" style="fill:var(--muted)"/><text x="780" y="60" text-anchor="middle">contract, čl. 5: salary</text>
+    <circle cx="850" cy="200" r="7" style="fill:var(--muted)"/><text x="850" y="222" text-anchor="middle">annex, čl. 3: work from home</text>
+  </svg>
+  <figcaption>An illustration of the idea, not a plot of real coordinates.</figcaption>
+  </figure>
+  <h3>The bridge between alphabets</h3>
+  <div class="grid">
+    <div class="card"><span class="tag">stored and shown: original Cyrillic</span><pre>У свакој календарској години запослени има право на годишњи одмор…</pre></div>
+    <div class="card"><span class="tag ok">searched: transliterated to Latin</span><pre>U svakoj kalendarskoj godini zaposleni ima pravo na godišnji odmor…</pre></div>
+  </div>
+  <p><code>for_search()</code> in <code>app/text.py</code> converts both documents and questions. On the Cyrillic PDF, finding the right passage in the top 5 went from <b>0% to 100%</b> of the evaluation questions.</p>
+  <h3>Real top-5 for "Koliko dana godišnjeg odmora ima Ana Jović?" (contract, annex and law selected)</h3>
+  <div class="grid">
+    <div class="hit"><div class="n">[1]</div><div><b>Contract, Član 6</b><br>…godišnji odmor od 22 radna dana…<div class="meter"><div style="width:76.2%"></div></div><span class="small">score 0.762</span></div></div>
+    <div class="hit"><div class="n">[2]</div><div><b>Annex, Član 4</b><br>…godišnji odmor od 18 radnih dana…<div class="meter"><div style="width:75.8%"></div></div><span class="small">score 0.758</span></div></div>
+    <div class="hit"><div class="n">[3]</div><div><b>Annex, opening</b><br>ANEKS I UGOVORA O RADU… Ana Jović…<div class="meter"><div style="width:73%"></div></div><span class="small">score 0.730</span></div></div>
+    <div class="hit"><div class="n">[4]</div><div><b>Zakon o radu, Члан 69, p. 14</b><br>…а најмање 20 радних дана…<div class="meter"><div style="width:71.7%"></div></div><span class="small">score 0.717 · Latin question, Cyrillic passage</span></div></div>
+    <div class="hit"><div class="n">[5]</div><div><b>Contract, opening</b><br>UGOVOR O RADU… Ana Jović…<div class="meter"><div style="width:70.5%"></div></div><span class="small">score 0.705</span></div></div>
+  </div>
+  <p class="small">Retrieved from the running API. A higher score means closer in meaning; it is not a probability. Semantic search is the default. <code>keyword</code> (article number + stemmed full text) and <code>hybrid</code> modes also exist, and a question naming an article ("član 62") always fetches that article first.</p>
+</div></section>
+
+<section class="slide" data-title="Answering and refusing"><div class="wrap">
+  <div class="kicker">4 · How RAG works, step 3: grounded generation</div>
+  <h2>The model may only use the five passages, and must show which</h2>
+  <div class="steps"><span>passages [1]…[5] + question</span><i>→</i><span class="hot">strict prompt (<code>app/rag.py</code>)</span><i>→</i><span>draft</span><i>→</i><span>fix script and refusal wording</span><i>→</i><span><code>answer</code>, <code>answered</code>, <code>citations</code></span></div>
+  <div class="grid">
+    <div class="card ok"><span class="tag ok">A · three documents, one answer · answered: true</span>
+      <h3>Koliko dana godišnjeg odmora ima Ana Jović?</h3>
+      <pre lang="sr">U ugovoru o radu za Anu Jović trajanje godišnjeg odmora je 22 radna dana u kalendarskoj godini [1]. Međutim, aneks ugovora o radu menja taj iznos tako što zaposlenoj daje pravo na godišnji odmor u trajanju od 18 radnih dana u kalendarskoj godini [2][3]. Ovaj aneks ugovora o radu daje zaposlenoj manje dana godišnjeg odmora nego što zakon zahteva, s obzirom na to da zakon propisuje da zaposleni ima pravo na godišnji odmor u trajanju od najmanje 20 radnih dana [4].</pre>
+      <ol><li><b>Contract:</b> 22 days [1]</li><li><b>The annex changes it:</b> 18 days applies [2][3]</li><li><b>Legal gap:</b> the law requires at least 20 [4]</li></ol>
+      <p class="small"><code>citations: [1,2,3,4]</code> · about 10.9 s · 1,007 prompt + 159 completion tokens. One live run; wording can vary.</p></div>
+    <div class="card bad"><span class="tag bad">B · out of scope · answered: false</span>
+      <h3>Kolika je stopa PDV-a u Srbiji? <span class="small">(VAT rate, asked of the Labour Law)</span></h3>
+      <pre lang="sr">Nisam pronašao odgovor u dokumentima.</pre>
+      <p>Search still returns its closest five passages, but none is about VAT. The model is told not to guess or offer related facts.</p>
+      <div class="steps"><span><code>answered: false</code></span><i>→</i><span><code>answer.flagged</code> webhook</span><i>→</i><span class="hot">triage workflow</span></div>
+      <p class="small">Evaluation case <code>oos-02</code> passed in the final run. The fixed sentence is what the current API substitutes for a pure refusal (<code>localize_refusal()</code>).</p></div>
+  </div>
+  <h3>The guardrails</h3>
+  <div class="grid three">
+    <div class="card"><h3>Cite every sentence</h3><p>Uncited answers do not count as answered.</p></div>
+    <div class="card"><h3>Annex beats contract</h3><p>The prompt says to give the annex's value, mention the original, and call out terms below the law.</p></div>
+    <div class="card"><h3>Correct false premises</h3><p>"The law allows 1-year probation, so…" is corrected: the maximum is 6 months.</p></div>
+  </div>
+  <div class="plain"><b>Honest limit.</b> These guardrails are a prompt plus pattern-based checks. They scored well, but they are not a proof, which is why a person approves anything that leaves the company.</div>
+</div></section>
+
+<section class="slide" data-title="Compliance audit"><div class="wrap">
+  <div class="kicker">5 · POST /documents/{id}/audit</div>
+  <h2>The AI reads the contract. Plain code judges it.</h2>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 150" role="img" aria-label="The contract text goes to the LLM, which returns structured fields validated by a strict schema; deterministic Python rules compare them with legal limits and produce violations.">
+    <rect class="box" x="10" y="40" width="160" height="70" rx="8"/><text class="b" x="90" y="72" text-anchor="middle">Annex text</text><text class="s" x="90" y="92" text-anchor="middle">first 12,000 chars</text>
+    <path class="wire" d="M170 75H228"/>
+    <rect class="box a" x="230" y="40" width="190" height="70" rx="8"/><text class="b" x="325" y="72" text-anchor="middle">Stage 1: LLM reads</text><text class="s" x="325" y="92" text-anchor="middle">"copy values as written"</text>
+    <path class="wire" d="M420 75H478"/>
+    <rect class="box w" x="480" y="40" width="150" height="70" rx="8"/><text class="b" x="555" y="72" text-anchor="middle">Strict schema</text><text class="s" x="555" y="92" text-anchor="middle">bad reply = HTTP 502</text>
+    <path class="wire" d="M630 75H688"/>
+    <rect class="box g" x="690" y="40" width="170" height="70" rx="8"/><text class="b" x="775" y="72" text-anchor="middle">Stage 2: rules</text><text class="s" x="775" y="92" text-anchor="middle">app/compliance.py</text>
+    <path class="wire" d="M860 75H908"/>
+    <text class="b" x="950" y="72" text-anchor="middle">violations</text><text class="s" x="950" y="92" text-anchor="middle">+ article</text>
+  </svg>
+  <figcaption>The model never decides what is legal.</figcaption>
+  </figure>
+  <div class="grid">
+    <div class="card acc"><h3>Real response for <code>aneks_ugovora_ana_jovic.txt</code> (shortened)</h3>
+<pre>"extracted": {
+  "document_type": "annex",
+  "employee_name": "Ana Jović",
+  "gross_salary": 205000.0,
+  <mark>"annual_leave_days": 18</mark>,
+  "signing_date": "2026-08-20",
+  "amends_contract_date": "2025-03-15" },
+"violations": [{
+  "code": "conflicts_with_law",
+  "actual_value": 18,
+  "legal_limit": "at least 20 working days",
+  "law_reference": "Zakon o radu, čl. 69" }],
+"has_violations": true</pre></div>
+    <div class="card"><h3>Try the rule yourself</h3>
+      <label for="leave">Annual leave written in the document: <b id="lv">18</b> working days</label>
+      <input type="range" id="leave" min="10" max="30" value="18">
+      <div><span class="tag bad" id="verdict">violation: below the legal minimum (čl. 69)</span></div>
+      <div class="scroll"><table><tr><th>Field</th><th>Allowed</th><th>Article</th></tr>
+      <tr><td>annual leave</td><td>at least 20 working days</td><td>čl. 69</td></tr>
+      <tr><td>probation</td><td>at most 6 months</td><td>čl. 36</td></tr>
+      <tr><td>fixed term</td><td>at most 24 months</td><td>čl. 37</td></tr>
+      <tr><td>employee notice</td><td>15–30 days</td><td>čl. 178</td></tr></table></div>
+      <p class="small">Also checked: missing mandatory fields, PIB (tax id) format, impossible or out-of-order dates.</p></div>
+  </div>
+  <div class="plain"><b>Shared rulebook, known gap.</b> The batch check <code>scripts/validate_data.py</code> uses the same rules. The annex's second planted error (it cites a contract dated 15.03.<b>2025</b>; the real one is 2026) needs two documents compared, so only the batch check catches it today.</div>
+</div></section>
+
+<section class="slide" data-title="The n8n nodes"><div class="wrap">
+  <div class="kicker">6 · Inside n8n-nodes-legal-rag 0.2.0</div>
+  <h2>Two TypeScript nodes: one does, one listens</h2>
+  <div class="grid">
+    <div class="card acc"><h3><code>LegalRag</code>: actions</h3><ul><li><b>Question → Ask</b>: answer, <code>answered</code>, only the cited passages</li><li><b>Passage → Search</b></li><li><b>Document → Upload / Get Many / Delete</b></li><li><b>Document → Audit Contract</b>: <code>has_violations</code> ready for an IF node</li></ul><p class="small">Also usable as an AI Agent tool.</p></div>
+    <div class="card ok"><h3><code>LegalRagTrigger</code>: events</h3><ul><li><code>document.indexed</code></li><li><code>document.deleted</code></li><li><code>answer.flagged</code></li></ul><p>The API calls n8n the moment something happens. No polling.</p><p class="small">Credential <code>Legal RAG API</code> holds the base URL and API key (<code>X-API-Key</code>).</p></div>
+  </div>
+  <h3>Lifecycle: play it</h3>
+  <div class="row"><button id="pub">Publish workflow</button><button id="send" disabled>API sends event</button><button id="tamper" disabled>Forged request</button><button id="unpub" disabled>Unpublish</button></div>
+  <pre id="log" aria-live="polite">Workflow is unpublished. The API has no subscription for it.</pre>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 150" role="img" aria-label="The API signs the raw message body with a shared secret; the trigger recomputes the signature and accepts only an exact match.">
+    <rect class="box a" x="10" y="35" width="250" height="85" rx="8"/><text class="b" x="135" y="65" text-anchor="middle">API: app/webhooks.py</text><text class="s" x="135" y="85" text-anchor="middle">stamp = HMAC-SHA256(secret, body)</text><text class="s" x="135" y="103" text-anchor="middle">X-Legal-RAG-Signature: sha256=…</text>
+    <path class="wire" d="M260 77H728"/><text x="495" y="65" text-anchor="middle">body + signature header</text><text class="s" x="495" y="100" text-anchor="middle">the secret itself never travels with a delivery</text>
+    <rect class="box g" x="730" y="35" width="260" height="85" rx="8"/><text class="b" x="860" y="65" text-anchor="middle">Trigger: signature.ts</text><text class="s" x="860" y="85" text-anchor="middle">recompute, constant-time compare</text><text class="s" x="860" y="103" text-anchor="middle">match: run · otherwise: 401</text>
+  </svg>
+  <figcaption>Like a wax seal: anyone can see the letter, only someone with the secret can seal it.</figcaption>
+  </figure>
+  <div class="grid">
+    <div class="card"><h3>Delivery reliability</h3><p>Sent in the background, logged in Postgres, up to 4 tries (waits of 1, 2, 4 s) on network errors, 5xx, 408 and 429. Pending ones resume after a restart. A stable <code>X-Legal-RAG-Delivery</code> id lets receivers de-duplicate.</p></div>
+    <div class="card"><h3>Self-repair</h3><p><code>checkExists</code> keeps a registration only if the id, saved secret and events all match. Otherwise it deletes the stale one and <code>create</code> registers afresh.</p></div>
+  </div>
+</div></section>
+
+<section class="slide" data-title="Six workflows"><div class="wrap">
+  <div class="kicker">7 · The n8n workflows</div>
+  <h2>The model drafts. A person approves.</h2>
+  <div class="grid three">
+    <div class="card ok"><span class="tag ok">active</span><h3>Document indexed → Labour Law audit</h3><div class="steps"><span>trigger: <code>document.indexed</code></span><i>↓</i><span>Audit Contract</span><i>↓</i><span>breaks the law?</span><i>↓</i><span>Slack <code>#legal-compliance</code></span><span>+ audit log sheet</span></div><p class="small">A person decides what to do about each finding.</p></div>
+    <div class="card ok"><span class="tag ok">active</span><h3>Unanswered question → Slack triage</h3><div class="steps"><span>trigger: <code>answer.flagged</code></span><i>↓</i><span>format question + passages</span><i>↓</i><span class="hot">Slack <code>#legal-triage</code></span></div><p class="small">A person answers what the assistant could not.</p></div>
+    <div class="card ok"><span class="tag ok">active</span><h3>Q&amp;A webhook</h3><div class="steps"><span>POST a question</span><i>↓</i><span class="hot">Header Auth <code>X-Webhook-Key</code></span><i>↓</i><span>Ask</span><i>↓</i><span>cited JSON, or 422 on error</span></div><p class="small">Locked: an open webhook would let anyone spend the LLM quota.</p></div>
+    <div class="card warn"><span class="tag warn">not published</span><h3>Contract intake → checklist → Sheet</h3><div class="steps"><span>trigger: upload form</span><i>↓</i><span>Upload</span><i>↓</i><span>checklist questions</span><i>↓</i><span>Google Sheet row</span></div><p class="small">A person reviews the row. Company-specific checklist stays editable in the workflow.</p></div>
+    <div class="card warn"><span class="tag warn">not published</span><h3>Email → draft → Slack review → reply</h3><div class="steps"><span>trigger: new email (IMAP)</span><i>↓</i><span>Draft answer</span><i>↓</i><span class="hot">answered? reviewer approves in <code>#legal-review</code></span><i>↓</i><span>reply sent</span></div><p class="small">Unanswered goes to <code>#legal-escalations</code>. Nothing is sent without approval.</p></div>
+    <div class="card ok"><span class="tag ok">active</span><h3>Workflow Error Catcher</h3><div class="steps"><span>trigger: any Legal RAG workflow fails</span><i>↓</i><span class="hot">Data Table <code>Legal RAG errors</code></span></div><p class="small">Records workflow, failed node, message and execution URL.</p></div>
+  </div>
+  <p class="small">Publish status read from the live instance on 4 December 2026. Per the README, Slack, email and Sheets nodes stay disabled or without credentials until real accounts are connected, so test runs post and email nobody. Five of these ship as JSON in <code>n8n-nodes-legal-rag/examples/</code>; the Error Catcher lives on the instance.</p>
+</div></section>
+
+<section class="slide" data-title="Evaluation"><div class="wrap">
+  <div class="kicker">How we know it works</div>
+  <h2>A 100-question exam, graded and root-caused</h2>
+  <div class="scroll"><table>
+    <tr><th>Measure</th><th>Baseline</th><th>After fixes</th></tr>
+    <tr><td>Overall pass</td><td>91/100</td><td><b>98/100</b></td></tr>
+    <tr><td>Correct answers (answerable)</td><td>80/87</td><td><b>85/87</b></td></tr>
+    <tr><td>Correct refusals (unanswerable)</td><td>12/13</td><td><b>13/13</b></td></tr>
+    <tr><td>Cites the expected passage</td><td>84/87</td><td><b>87/87</b></td></tr>
+    <tr><td>Right passage in top 5</td><td>87/87</td><td><b>87/87</b></td></tr>
+  </table></div>
+  <div class="grid">
+    <div class="card"><h3>The lesson</h3><p>Search was never the problem. Every failure happened after the right passage had been found, so the fixes went into the prompt, data handling and refusal rules.</p></div>
+    <div class="card"><h3>Reading the numbers honestly</h3><p>5 of the 7 points came from system changes, 2 from fixing the test itself. The last two failures were fixed in v0.2.0 and re-checked on the 21 most exposed cases (21/21); the full 100 were not re-run.</p></div>
+  </div>
+  <div class="plain"><b>For a stakeholder:</b> 98% still means roughly 1 answer in 50 can be wrong. Citations make checking fast; approval makes it safe.</div>
+</div></section>
+
+<section class="slide" data-title="Hardening"><div class="wrap">
+  <div class="kicker">8 · Production hardening (PR #5 and PR #6)</div>
+  <h2>Each safeguard closes a specific way of failing quietly</h2>
+  <div class="scroll"><table>
+    <tr><th>What could go wrong</th><th>What stops it now</th></tr>
+    <tr><td>CRLF and LF copies indexed twice</td><td><code>text_hash</code> at upload, duplicate check in preflight</td></tr>
+    <tr><td>Someone forges an event to n8n</td><td>HMAC signature on every delivery, 401 otherwise</td></tr>
+    <tr><td>Python and TypeScript signing drift apart</td><td>Same fixed test vector in <code>tests/test_webhooks.py</code> and <code>test/answers.test.mjs</code></td></tr>
+    <tr><td>n8n is briefly down</td><td>Retries, delivery log, resume after restart</td></tr>
+    <tr><td>A workflow fails at night</td><td>Error Catcher writes it to a Data Table</td></tr>
+    <tr><td>A stranger calls the API or Q&amp;A webhook</td><td><code>API_KEY</code> and <code>X-Webhook-Key</code></td></tr>
+    <tr><td>Publishing against a broken deployment</td><td><code>python -m scripts.preflight_check</code>, exit code 1 on failure</td></tr>
+  </table></div>
+  <div class="grid">
+    <div class="card ok"><h3>Preflight, run against the live stack</h3><pre>PASS  health
+PASS  duplicates
+PASS  webhooks
+PASS  audit (dry run)
+  · ana_jovic contract: no findings
+  · nikola_ilic contract: no findings
+  · aneks: annual leave below the legal
+    minimum of 20 working days (čl. 69);
+    the document says 18</pre><p class="small">Output abridged. The audit dry run makes no LLM calls, and listed findings do not fail it. <code>make check</code> = tests + rebuild + preflight; CI also runs preflight.</p></div>
+    <div class="card"><h3>Test safety net</h3><div class="row"><div class="big">117</div><span>pytest tests (Python API)</span></div><div class="row"><div class="big">13</div><span>Node tests: 8 unit + 5 end-to-end</span></div><p>The end-to-end suite starts the real API on a throwaway database with a fake LLM and drives the compiled nodes: register → upload → verify signature → flag → audit → deregister.</p></div>
+  </div>
+  <div class="plain"><b>Still open (roadmap and playbook):</b> re-ranking, multi-article questions, cross-document checks in the audit, rules for other laws, and streaming responses.</div>
+</div></section>
+
+<section class="slide" data-title="Claude MCP and demo"><div class="wrap">
+  <div class="kicker">9 · Claude MCP and the live demo</div>
+  <h2>Operate the workflows by asking Claude</h2>
+  <figure class="scroll">
+  <svg viewBox="0 0 1000 120" role="img" aria-label="Claude Desktop reaches the self-hosted n8n MCP server over HTTPS through a Cloudflare Tunnel.">
+    <rect class="box a" x="10" y="25" width="200" height="70" rx="8"/><text class="b" x="110" y="65" text-anchor="middle">Claude Desktop</text>
+    <path class="wire" d="M210 60H388"/><text class="s" x="300" y="48" text-anchor="middle">MCP over HTTPS</text>
+    <rect class="box w" x="390" y="25" width="220" height="70" rx="8"/><text class="b" x="500" y="65" text-anchor="middle">Cloudflare Tunnel</text>
+    <path class="wire" d="M610 60H738"/>
+    <rect class="box g" x="740" y="25" width="250" height="70" rx="8"/><text class="b" x="865" y="55" text-anchor="middle">Self-hosted n8n</text><text class="s" x="865" y="76" text-anchor="middle">/mcp-server/http</text>
+  </svg>
+  <figcaption>Endpoint: <code>https://n8n.savicdev.com/mcp-server/http</code>. The tunnel exposes the home server without opening router ports.</figcaption>
+  </figure>
+  <p>MCP (Model Context Protocol) is a standard plug that lets an AI assistant use tools. Through n8n's MCP server, Claude can <b>find and inspect</b> workflows, <b>validate</b> changes, and <b>run</b> them. All six Legal RAG workflows are marked available to MCP. That access is powerful: treat its token like an admin password.</p>
+  <h3>A 5-minute demo</h3>
+  <div class="scroll"><table>
+    <tr><th>#</th><th>Do</th><th>Point at</th></tr>
+    <tr><td>1</td><td>Run the preflight</td><td>four PASS lines</td></tr>
+    <tr><td>2</td><td>Ask Claude to list the Legal RAG workflows</td><td>MCP reaching the live instance</td></tr>
+    <tr><td>3</td><td>Re-upload Ana's contract saved with CRLF line endings</td><td>409, no tokens spent</td></tr>
+    <tr><td>4</td><td>Ask the leave question with contract, annex and law selected</td><td>22 → 18 → below 20, with citations</td></tr>
+    <tr><td>5</td><td>Upload a <em>changed</em> copy of the annex</td><td>trigger fires, audit flags čl. 69</td></tr>
+    <tr><td>6</td><td>Ask the VAT question</td><td>refusal, triage execution</td></tr>
+    <tr><td>7</td><td>Open <code>GET /webhooks/{id}/deliveries</code></td><td>proof each event was delivered</td></tr>
+  </table></div>
+  <p class="small">Steps 5 and 6 create real data and real executions. Delete the test copy afterwards, and check which Slack nodes are connected first.</p>
+</div></section>
+
+<section class="slide" data-title="Takeaways"><div class="wrap">
+  <div class="kicker">Wrap-up</div>
+  <h2>Five ideas to remember</h2>
+  <div class="grid">
+    <div class="card acc"><h3>Find first, then write</h3><p>Answers come from retrieved passages and point back to them.</p></div>
+    <div class="card acc"><h3>Respect the document's shape</h3><p>Articles, both alphabets and line endings are handled before any AI sees the text.</p></div>
+    <div class="card acc"><h3>AI reads, code judges</h3><p>Legal limits are written as rules a lawyer can review.</p></div>
+    <div class="card acc"><h3>Build integration once</h3><p>A node for what every workflow needs; customer process stays in the workflow.</p></div>
+    <div class="card warn"><h3>People keep the decision</h3><p>Unanswered questions, violations and outgoing replies all end with a human.</p></div>
+  </div>
+  <div class="scroll"><table>
+    <tr><th>Term</th><th>Meaning</th></tr>
+    <tr><td>Chunk</td><td>One passage of a document, usually one article</td></tr>
+    <tr><td>Embedding</td><td>A passage's coordinates on the meaning map</td></tr>
+    <tr><td>Webhook</td><td>A message one system sends another when something happens</td></tr>
+    <tr><td>HMAC signature</td><td>A tamper-proof seal made with a shared secret</td></tr>
+    <tr><td>MCP</td><td>A standard way for AI assistants to use tools</td></tr>
+  </table></div>
+</div></section>
+</main>
+<nav aria-label="Slide controls">
+  <button id="prev">← Back</button>
+  <select id="jump" aria-label="Jump to slide"></select>
+  <span id="count"></span>
+  <button id="themeBtn">Light / dark</button>
+  <button id="next">Next →</button>
+</nav>
+<script>
+const $=id=>document.getElementById(id), deck=$('deck'), slides=[...deck.children];
+let cur=0;
+slides.forEach((s,i)=>$('jump').add(new Option(`${i+1}. ${s.dataset.title}`,i)));
+function show(i){cur=i;$('fill').style.width=(i+1)/slides.length*100+'%';$('count').textContent=`${i+1} / ${slides.length}`;$('jump').value=i;$('prev').disabled=i===0;$('next').disabled=i===slides.length-1;slides.forEach((s,n)=>s.inert=n!==i);}
+function go(i){i=Math.max(0,Math.min(slides.length-1,i));show(i);deck.scrollTo({left:i*deck.clientWidth,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});history.replaceState(null,'','#slide-'+(i+1));}
+let t;deck.addEventListener('scroll',()=>{clearTimeout(t);t=setTimeout(()=>show(Math.round(deck.scrollLeft/deck.clientWidth)),120)});
+$('prev').onclick=()=>go(cur-1);$('next').onclick=()=>go(cur+1);$('jump').onchange=e=>go(+e.target.value);
+addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)||e.altKey||e.ctrlKey||e.metaKey)return;
+  const to={ArrowRight:cur+1,PageDown:cur+1,ArrowLeft:cur-1,PageUp:cur-1,Home:0,End:slides.length-1}[e.key];
+  if(to!==undefined){e.preventDefault();go(to)}});
+function fromHash(){const m=location.hash.match(/^#slide-(\d+)$/);const i=m?Math.max(0,Math.min(slides.length-1,m[1]-1)):0;show(i);deck.scrollLeft=i*deck.clientWidth}
+addEventListener('hashchange',fromHash);addEventListener('resize',()=>deck.scrollLeft=cur*deck.clientWidth);fromHash();
+$('themeBtn').onclick=()=>{const r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=dark?'light':'dark'};
+
+const INFO={people:'Documents (PDF, DOCX, TXT, MD) and questions in Serbian (Latin or Cyrillic) or English, from the web page, API or n8n.',
+api:'FastAPI: ingests, searches, answers with citations, audits contracts and emits events.',
+llm:'Any OpenAI-compatible provider. Makes embeddings, writes grounded answers, extracts contract fields. Document text is sent to it.',
+db:'Stores documents, chunks and their embeddings, an embedding cache, webhook subscriptions and every delivery attempt.',
+n8n:'Runs the workflows using the published community node: actions call the API, the trigger receives its signed events.',
+human:'Approves replies, triages unanswered questions and acts on compliance findings.',
+claude:'Connects to n8n through its MCP server to inspect, validate and run workflows.'};
+document.querySelectorAll('.node').forEach(n=>{n.setAttribute('role','button');
+  const pick=()=>{document.querySelectorAll('.node').forEach(x=>x.classList.toggle('on',x===n));$('info').textContent=INFO[n.dataset.i]};
+  n.onclick=pick;n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}}});
+
+function copy(win){$('lf').setAttribute('aria-pressed',!win);$('crlf').setAttribute('aria-pressed',win);
+  $('size').textContent=win?'1626 B':'1590 B';$('fh').textContent=win?'33c3e2b790fc9b6e…':'66338c01973852b1…';
+  $('fv').textContent=win?'looks like a new file':'matches stored copy';$('fv').className='tag '+(win?'bad':'ok');$('fcard').className='card '+(win?'bad':'')}
+$('lf').onclick=()=>copy(false);$('crlf').onclick=()=>copy(true);
+
+$('leave').oninput=e=>{const v=+e.target.value,ok=v>=20;$('lv').textContent=v;$('verdict').className='tag '+(ok?'ok':'bad');$('verdict').textContent=ok?'passes this rule (čl. 69)':'violation: below the legal minimum (čl. 69)'};
+
+function life(on,text){$('pub').disabled=on;['send','tamper','unpub'].forEach(i=>$(i).disabled=!on);$('log').textContent=text}
+$('pub').onclick=()=>life(true,'checkExists → GET /webhooks: no valid registration\ncreate      → POST /webhooks { url, events }\n              n8n saves the returned id and secret (shown in full only this once)');
+$('send').onclick=()=>life(true,'API → POST to the workflow URL\n      X-Legal-RAG-Event: document.indexed\n      X-Legal-RAG-Signature: sha256=…\nTrigger recomputes the signature: match → workflow runs');
+$('tamper').onclick=()=>life(true,'Someone POSTs to the same URL without the secret\nSignature missing or different → 401, workflow does not run');
+$('unpub').onclick=()=>life(false,'delete → DELETE /webhooks/{id}  (already gone counts as success)\nSaved id and secret are cleared.');
+</script>
+</body>
+</html>
