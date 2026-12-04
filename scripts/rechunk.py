@@ -10,46 +10,13 @@ Page numbers are carried over from the old chunk each new chunk starts in.
 Usage: python -m scripts.rechunk "Zakon o radu.pdf" [--dry-run]
 """
 import argparse
-import re
 from bisect import bisect_right
 
 from app import db, llm
-from app.chunking import ARTICLE_HEADING, chunk_document
+from app.chunking import chunk_document, overlap, rebuild_text  # noqa: F401 (overlap: re-exported for tests)
 from app.config import settings
 from app.stemmer import stem_text
 from app.text import for_search
-
-_CONTINUATION = re.compile(r"^(?:Član|Члан)[ \t]+\d+[a-zA-Zа-я]?\.?[ \t]*\((?:nastavak|наставак)\)\n")
-
-
-def overlap(previous: str, current: str) -> int:
-    """Length of the longest prefix of `current` that `previous` ends with."""
-    for n in range(min(len(previous), len(current)), 0, -1):
-        if previous.endswith(current[:n]):
-            return n
-    return 0
-
-
-def rebuild_text(chunks: list[tuple[int | None, str]]) -> tuple[str, list[int], list[int | None]]:
-    """Document text from (page, content) chunks in order, plus each old chunk's start offset and page."""
-    text, starts, pages = "", [], []
-    previous = None
-    for page, content in chunks:
-        body = _CONTINUATION.sub("", content, count=1)
-        starts_article = body == content and ARTICLE_HEADING.match(content)
-        if previous is not None and not starts_article:
-            # A continuation (labelled, or of text before the first article): drop the shared part.
-            starts.append(len(text) - overlap(previous, body))
-            text += body[overlap(previous, body):]
-        else:
-            if text:
-                text += "\n\n"
-            starts.append(len(text))
-            text += body
-        pages.append(page)
-        previous = body
-    return text, starts, pages
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
