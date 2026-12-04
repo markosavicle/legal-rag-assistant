@@ -1,3 +1,4 @@
+import hashlib
 import re
 from dataclasses import dataclass
 
@@ -91,3 +92,43 @@ def chunk_document(text: str, size: int = 800, overlap: int = 150) -> list[Chunk
                 body = f"{heading} {continued}\n{body}"
             chunks.append(Chunk(a + s, body))
     return chunks
+
+
+
+def text_hash(text: str) -> str:
+    """SHA-256 of the text with line endings and whitespace normalised: a CRLF and an LF copy of the
+    same document, or a re-saved one, hash the same even though their bytes differ."""
+    return hashlib.sha256(" ".join(normalize(text).split()).encode()).hexdigest()
+
+
+# Used by scripts/rechunk.py and by app/db.py to rebuild a document's text from its chunks.
+_CONTINUATION = re.compile(r"^(?:Član|Члан)[ \t]+\d+[a-zA-Zа-я]?\.?[ \t]*\((?:nastavak|наставак)\)\n")
+
+
+def overlap(previous: str, current: str) -> int:
+    """Length of the longest prefix of `current` that `previous` ends with."""
+    for n in range(min(len(previous), len(current)), 0, -1):
+        if previous.endswith(current[:n]):
+            return n
+    return 0
+
+
+def rebuild_text(chunks: list[tuple[int | None, str]]) -> tuple[str, list[int], list[int | None]]:
+    """Document text from (page, content) chunks in order, plus each old chunk's start offset and page."""
+    text, starts, pages = "", [], []
+    previous = None
+    for page, content in chunks:
+        body = _CONTINUATION.sub("", content, count=1)
+        starts_article = body == content and ARTICLE_HEADING.match(content)
+        if previous is not None and not starts_article:
+            # A continuation (labelled, or of text before the first article): drop the shared part.
+            starts.append(len(text) - overlap(previous, body))
+            text += body[overlap(previous, body):]
+        else:
+            if text:
+                text += "\n\n"
+            starts.append(len(text))
+            text += body
+        pages.append(page)
+        previous = body
+    return text, starts, pages

@@ -329,6 +329,14 @@ pytest
 uvicorn app.main:app --reload
 ```
 
+Before pointing n8n (or users) at a deployment, run the preflight. CI runs it against a live API on every push.
+
+```bash
+docker compose exec api python -m scripts.preflight_check   # or: make check (tests + rebuild + preflight)
+```
+
+It checks `/health`, that no two documents hold the same text, that every webhook subscription is valid and its last delivery did not fail, and dry-runs the Labour Law audit rules (no LLM calls). It exits 1 on any failure. Duplicates are detected on the normalised text, so a Windows (CRLF) and a Linux (LF) copy of one file count as the same document.
+
 ## Project layout
 
 ```

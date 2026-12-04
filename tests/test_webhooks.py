@@ -170,3 +170,11 @@ def test_test_event_reports_the_receivers_answer(client, receiver):
     sent = client.post(f"/webhooks/{webhook_id}/test").json()
     assert (sent["status"], sent["attempts"], sent["response_code"]) == ("failed", 1, 410)
     client.delete(f"/webhooks/{webhook_id}")
+
+
+def test_signature_is_hmac_sha256_of_the_raw_body():
+    """A fixed vector, shared with the n8n node's test, so the two sides can never drift apart."""
+    body = b'{"event":"document.indexed"}'
+    assert webhooks.sign("secret", body) == "sha256=1c23da6038398df4dbfc2ed06bfb62489129606593bd914c6a4b0ccc082f7ef4"
+    assert webhooks.sign("other", body) != webhooks.sign("secret", body)
+    assert webhooks.sign("secret", body + b" ") != webhooks.sign("secret", body)

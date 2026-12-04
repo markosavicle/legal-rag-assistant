@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createHmac } from 'node:crypto';
 
 import { citedNumbers, duplicateDocumentId, formatCitations, shapeAudit, simplifyAnswer } from '../nodes/LegalRag/answers.ts';
 import { sign, verifySignature } from '../nodes/LegalRag/signature.ts';
@@ -60,7 +59,8 @@ test('shapeAudit puts the verdict and violation count first', () => {
 
 test('signatures match the API (HMAC-SHA256 of the raw body) and reject anything else', () => {
 	const body = Buffer.from('{"event":"document.indexed"}');
-	const header = `sha256=${createHmac('sha256', 'secret').update(body).digest('hex')}`;
+	// The same fixed vector as tests/test_webhooks.py, so the API and the node can never drift apart.
+	const header = 'sha256=1c23da6038398df4dbfc2ed06bfb62489129606593bd914c6a4b0ccc082f7ef4';
 	assert.equal(sign('secret', body), header);
 	assert.equal(verifySignature('secret', body, header), true);
 	assert.equal(verifySignature('other', body, header), false);
