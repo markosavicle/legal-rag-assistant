@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { citedNumbers, duplicateDocumentId, formatCitations, simplifyAnswer } from '../nodes/LegalRag/answers.ts';
+import { createHmac } from 'node:crypto';
+
+import { citedNumbers, duplicateDocumentId, formatCitations, shapeAudit, simplifyAnswer } from '../nodes/LegalRag/answers.ts';
+import { sign, verifySignature } from '../nodes/LegalRag/signature.ts';
 
 const sources = [
 	{ n: 1, source: 'Zakon o radu.pdf, page 14', chunk_id: 10, score: 0.9, text: 'Član 69.\nnajmanje 20 radnih dana' },
@@ -40,4 +43,28 @@ test('formatCitations makes one line per passage and truncates', () => {
 test('duplicateDocumentId parses the 409 message', () => {
 	assert.equal(duplicateDocumentId("This file is already indexed as 'a.pdf' (document 3)."), 3);
 	assert.equal(duplicateDocumentId('Something else'), null);
+});
+
+test('shapeAudit puts the verdict and violation count first', () => {
+	const violation = { code: 'conflicts_with_law', field: 'annual_leave_days', actual_value: 18 };
+	const audit = { document_id: 4, filename: 'aneks.txt', extracted: { document_type: 'annex' }, violations: [violation], has_violations: true };
+	assert.deepEqual(shapeAudit(audit), {
+		document_id: 4,
+		filename: 'aneks.txt',
+		has_violations: true,
+		violations_count: 1,
+		violations: [violation],
+		extracted: { document_type: 'annex' },
+	});
+});
+
+test('signatures match the API (HMAC-SHA256 of the raw body) and reject anything else', () => {
+	const body = Buffer.from('{"event":"document.indexed"}');
+	const header = `sha256=${createHmac('sha256', 'secret').update(body).digest('hex')}`;
+	assert.equal(sign('secret', body), header);
+	assert.equal(verifySignature('secret', body, header), true);
+	assert.equal(verifySignature('other', body, header), false);
+	assert.equal(verifySignature('secret', Buffer.from('{"event":"document.deleted"}'), header), false);
+	assert.equal(verifySignature('secret', body, header.slice(0, -1)), false);
+	assert.equal(verifySignature('secret', body, undefined), false);
 });

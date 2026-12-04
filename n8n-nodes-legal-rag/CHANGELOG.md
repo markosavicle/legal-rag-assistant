@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- **Legal RAG Trigger** (new node): starts a workflow on `document.indexed`, `document.deleted` or `answer.flagged`. Registers its webhook with the API on activation and removes it on deactivation; replaces a registration whose secret was lost; checks every delivery's HMAC-SHA256 `X-Legal-RAG-Signature` against the raw body and answers 401 to anything unsigned or tampered with.
+- **Document → Audit Contract**: checks a contract or annex against the Labour Law; returns `has_violations`, `violations_count`, `violations` (code, severity, field, actual value, legal limit, article) and `extracted`.
+- Upload output now includes `language_script` (`latin` or `cyrillic`).
+- End-to-end test (`test/e2e.test.mjs`) of both nodes against the live API, run in CI.
+- Two example workflows: document indexed → audit → Slack + audit log; unanswered question → Slack triage.
+- Needs the Legal RAG Assistant API from the same release (`/webhooks`, `/documents/{id}/audit`).
+
 ## 0.1.0
 
 First release.

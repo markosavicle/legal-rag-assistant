@@ -1,0 +1,86 @@
+{
+  "name": "Legal RAG: unanswered question → Slack triage",
+  "nodes": [
+    {
+      "id": "c63e4096-9d3b-4f1e-a455-4e5f6a7b8c01",
+      "name": "Answer flagged",
+      "type": "n8n-nodes-legal-rag.legalRagTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c63e4096-9d3b-4f1e-a455-4e5f6a7b8d01",
+      "parameters": {
+        "events": [
+          "answer.flagged"
+        ]
+      },
+      "credentials": {
+        "legalRagApi": {
+          "id": "",
+          "name": "Legal RAG API"
+        }
+      }
+    },
+    {
+      "id": "c63e4096-9d3b-4f1e-a455-4e5f6a7b8c02",
+      "name": "Escalate to #legal-triage",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        240,
+        0
+      ],
+      "webhookId": "c63e4096-9d3b-4f1e-a455-4e5f6a7b8d02",
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#legal-triage"
+        },
+        "text": "=:mag: *No answer in our documents*\n>{{ $json.data.question }}\nAsked about {{ $json.data.documents.length ? 'documents ' + $json.data.documents.join(', ') : 'all documents' }} · the assistant said: _{{ $json.data.answer }}_\n\n*Closest passages it found (none answered the question)*\n{{ $json.data.sources.slice(0, 3).map(s => '[' + s.n + '] ' + s.source + ': ' + s.text.replace(/\\s+/g, ' ').slice(0, 200) + '…').join('\\n') }}\n\nPlease answer the person directly. If the answer belongs in a policy or contract we have not indexed, upload it so the next person gets it from the assistant.",
+        "otherOptions": {}
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack"
+        }
+      }
+    },
+    {
+      "id": "c63e4096-9d3b-4f1e-a455-4e5f6a7b8c03",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -340
+      ],
+      "parameters": {
+        "width": 600,
+        "height": 300,
+        "content": "## Unanswered question → triage\nWhenever `/ask` comes back with `answered: false` (from the web app, an email workflow, an AI Agent or anything else), the API signs and sends `answer.flagged` here at once.\n\nThe legal team sees the question, what the assistant said and the closest passages it found, so they can tell a real gap in the documents (upload the missing policy) from a question that was never in scope."
+      }
+    }
+  ],
+  "connections": {
+    "Answer flagged": {
+      "main": [
+        [
+          {
+            "node": "Escalate to #legal-triage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

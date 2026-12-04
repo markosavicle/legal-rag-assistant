@@ -14,7 +14,7 @@ A question-answering app over legal documents (laws, contracts, regulations) bui
 
 **Problem.** Legal, HR and accounting teams spend hours looking up answers in laws and contracts. Generic chatbots invent article numbers, can't read official Serbian Cyrillic PDFs, and don't say when the answer isn't there.
 
-**Solution.** A self-hosted assistant that indexes your laws and contracts, answers in Serbian (Latin or Cyrillic) or English, cites the exact passage for every sentence, and says so when the documents don't answer the question. A published n8n node puts it into email, Slack and form workflows, with a person approving every outgoing answer.
+**Solution.** A self-hosted assistant that indexes your laws and contracts, answers in Serbian (Latin or Cyrillic) or English, cites the exact passage for every sentence, and says so when the documents don't answer the question. It also audits contracts against the Labour Law. Published n8n nodes put it into email, Slack and form workflows, with a person approving every outgoing answer, and signed webhooks start workflows the moment a contract is indexed or a question goes unanswered.
 
 **Results** on a 100-question test set over the Labour Law and fictional contracts ([full report](eval/runs/final/report.md)):
 
@@ -126,9 +126,13 @@ Data validation also found two problems in how the law was ingested (below), and
 
 Of the 7 points gained, 5 come from system changes (cf-03, cf-06, amb-05, amb-09, oos-10) and 2 from fixing the evaluation (law-38, amb-08). Without the evaluation fixes the after-fixes score would be 96/100.
 
-**Still failing (2):**
-- fp-03, a false premise: the model still refuses instead of correcting it with the 20-day minimum.
-- art-03: the summary of article 36 leaves out its durations.
+**The last 2 failures, fixed in v0.2.0:**
+- fp-03, a false premise ("which article gives everyone 30 days of leave?"): the model refused instead of correcting it with the 20-day minimum. Fix: the prompt separates a premise the passages contradict (correct it, leading with the passages' value) from a topic they don't mention (refuse, and don't offer related facts instead).
+- art-03: the summary of article 36 left out its durations. Fix: asked what an article says, the model must summarise every rule in it, with durations, deadlines and limits. It now gives the 6-month maximum and the 5-working-day notice.
+
+The first wording of the fp-03 fix ("answer that none gives it") broke something the scores didn't show. Two unanswerable questions (oos-04, fp-05) came back as "Nijedan dokument ne daje…" plus a related fact. The judge accepted both, but the rules didn't count them as refusals, so `/ask` would have returned `answered: true` and no `answer.flagged` event would have fired. The rules-vs-judge disagreement list caught it. The prompt was reworded, and "no article/document gives…" now counts as a refusal (re-scoring the 100 answers of the final run with the new rule changes none of them).
+
+Re-run on the 21 cases most exposed to these prompt changes (article, false_premise, out_of_scope): **21/21**, rules agree with the judge 21/21 ([report](eval/runs/v0.2-targeted/report.md)). The full 100 were not re-run, to stay within the free tier's daily quota, so the headline numbers above are still the final run's. fp-03 now passes but still gets `answered: false`: its correction opens with "Zakon o radu ne propisuje…", which the refusal rule reads as "not in the documents", so it goes to a person. That's the safe direction.
 
 Each run is a single pass of a free-tier lite model with temperature 0, so expect a point or two of noise between runs.
 
@@ -187,14 +191,22 @@ The original smaller evaluation (`eval/questions.jsonl` with `scripts/evaluate.p
 
 The assistant also runs inside [n8n](https://n8n.io/) workflows through a custom community node, [`n8n-nodes-legal-rag`](n8n-nodes-legal-rag/) (TypeScript).
 
-- **Node:** Ask (answer + `answered` flag + only the cited passages), Search passages, and Upload / list / delete documents, with a document dropdown loaded from the API. It also works as an AI Agent tool. It passes n8n's strict community-node lint, so it qualifies for n8n Cloud verification. Details are in its [README](n8n-nodes-legal-rag/README.md).
-- **API changes it needed:**
+- **Legal RAG node:** Ask (answer + `answered` flag + only the cited passages), Search passages, Upload / list / delete documents, and **Audit Contract** (key terms checked against the Labour Law, with `has_violations` on top for an IF node). Document dropdowns load from the API. It also works as an AI Agent tool.
+- **Legal RAG Trigger node** (v0.2.0): starts a workflow on `document.indexed`, `document.deleted` or `answer.flagged`. Activating the workflow registers its URL with the API, deactivating removes it, and every delivery's HMAC-SHA256 signature is checked (401 if it doesn't match).
+- Both pass n8n's strict community-node lint, so the package qualifies for n8n Cloud verification. Details are in its [README](n8n-nodes-legal-rag/README.md).
+- **API changes they needed:**
   - `/ask` returns `answered` and `citations`, so workflows can route unanswered questions to a person without parsing text. The evaluation harness uses the same refusal rule.
   - An optional `API_KEY` (sent as `X-API-Key`) protects the API once something on the network calls it.
-- **Example workflows** ([`n8n-nodes-legal-rag/examples/`](n8n-nodes-legal-rag/examples/)), tested on n8n 2.43.7:
+  - **Signed outbound webhooks** (`app/webhooks.py`): subscriptions and every delivery attempt are stored in Postgres. Deliveries run in the background, so an upload or answer never waits on n8n. Each delivery is retried 3 times with backoff (1, 2, 4 s) and resumed after a restart, and it carries `X-Legal-RAG-Event`, `X-Legal-RAG-Delivery` (a UUID, the same on retries) and `X-Legal-RAG-Signature: sha256=…`.
+  - **`POST /documents/{id}/audit`** (`app/compliance.py`): the LLM reads the contract's fields into a strict schema, and deterministic rules check them against the Labour Law. `scripts/validate_data.py` uses the same rules, so the live audit and the batch check can't disagree.
+- **Example workflows** ([`n8n-nodes-legal-rag/examples/`](n8n-nodes-legal-rag/examples/)):
   - **Q&A webhook:** POST a question, get a cited answer as JSON; errors return 422.
   - **Email → draft → Slack review → reply:** an approved draft is emailed back; an unanswered question goes to an escalation channel.
   - **Contract intake form → checklist → Google Sheet:** an uploaded contract is indexed and its key terms are extracted into a row.
+  - **Document indexed → audit → Slack + audit log:** every new contract is checked against the law the moment it lands, and violations go to `#legal-compliance` with their articles.
+  - **Answer flagged → Slack triage:** any unanswered question, from any channel, reaches `#legal-triage` with the passages the assistant looked at.
+- **End-to-end test** (`n8n-nodes-legal-rag/test/e2e.test.mjs`, runs in CI): starts the real API on a throwaway database with a fake OpenAI-compatible server, then drives the compiled nodes against it. It covers trigger registration → upload → signed `document.indexed` → signature check (and rejection of a tampered body) → `answer.flagged` → Audit Contract catching the annex's 18 days of leave → deregistration.
+- **Deployment playbook:** [`docs/FDE_DEPLOYMENT_PLAYBOOK.md`](docs/FDE_DEPLOYMENT_PLAYBOOK.md) is how I'd run a 5-day customer rollout of this: security and data-hygiene gate, eval baseline, event-driven workflows with human review, compliance auditing, and handover, plus a decision matrix for node vs workflow vs API vs push back.
 
 ### Self-hosted n8n
 
@@ -205,7 +217,7 @@ Both the API and n8n run on my Ubuntu 26.04 home server, next to the other servi
 | n8n 2.43.7 (pinned) + Postgres 17 | [`deploy/n8n/`](deploy/n8n/) | Credentials encrypted with a generated `N8N_ENCRYPTION_KEY`; the community node persists in the `n8n-data` volume |
 | Legal RAG API + Postgres/pgvector | `docker-compose.yml` + [`docker-compose.server.yml`](docker-compose.server.yml) | Database not published to the host; `API_KEY` required; restarts on boot |
 
-Both join the `nginx-net` network that Nginx Proxy Manager uses, so n8n calls the API by container name (`http://legal-rag-api:8000`) and the API never has to be exposed beyond the LAN for n8n's sake.
+Both join the `nginx-net` network that Nginx Proxy Manager uses, so n8n calls the API by container name (`http://legal-rag-api:8000`) and the API never has to be exposed beyond the LAN for n8n's sake. Webhooks go the other way: the API posts to the URL n8n registers, which is built from n8n's `WEBHOOK_URL`, so that address must be reachable from the API container. That holds for the server's LAN address, and for `http://n8n:5678/` on the shared network.
 
 ```bash
 # n8n
@@ -224,11 +236,13 @@ The server's index was moved over with `pg_dump -Fc` / `pg_restore` (4 documents
 
 **What stays in the workflow.** The contract checklist (which five terms, the questions, the sheet columns), Slack channel names, the approval step and the 2-day timeout are all specific to one customer's process. I kept them in the workflows (a Code node, the Slack node), not as node parameters, and deliberately did *not* add an "Extract contract terms" operation. A node with one customer's checklist baked in isn't reusable, and a workflow is something the customer can edit without a release.
 
+**Why Audit Contract is an operation anyway.** It isn't a checklist: it checks the Labour Law, which binds every Serbian employer, so the same rules serve every customer. The rules live in the API, next to the batch data validation that already enforced them, and the node only calls them. Company policy stricter than the law ("we give 25 days") is still workflow logic: an IF on `extracted.annual_leave_days`.
+
 **What moved to the server instead.** The "answered" check started as node logic and moved into the API, so the web UI, the node and the evaluation harness all use one rule. If the logic is about the data, it belongs behind the API, not in the integration.
 
 **Where I'd push back:**
 - *"Auto-reply to legal emails."* No. The model drafts and a person approves in Slack. Unanswered and partly answered questions go to a person. The evaluation shows 98% accuracy, which means about 1 in 50 answers would still be wrong.
-- *"Make it a trigger node (new document indexed)."* Not yet. The API has no events, so a trigger would just be a polling loop dressed up as one. Add webhooks to the API first.
+- *"Make it a trigger node (new document indexed)."* Pushed back in v0.1.0: the API had no events, so a trigger would have been a polling loop dressed up as one. Shipped in v0.2.0 once webhooks were added to the API. The Legal RAG Trigger registers itself on activation, removes itself on deactivation, and rejects unsigned deliveries.
 - *"Build our own RAG for this."* Only if it earns it. For English PDFs and simple questions, n8n's built-in vector store and AI Agent nodes are enough and easier for a customer to own. A separate service pays off here because of Serbian Cyrillic/Latin handling, article-aware chunking, scoping by document, and an evaluation set that proves the answers are right.
 
 **What I'd do differently next time:**
@@ -284,14 +298,20 @@ curl "http://localhost:8000/search?q=probni%20rad&mode=hybrid"
 | `POST` | `/documents` | Upload and index a PDF, DOCX, TXT or MD file (409 if already indexed) |
 | `GET` | `/documents` | List indexed documents |
 | `DELETE` | `/documents/{id}` | Remove a document and its chunks |
+| `POST` | `/documents/{id}/audit` | Extract a contract's or annex's key terms (LLM, strict schema) and check them against the Labour Law: `extracted`, `violations` (code, severity, field, actual value, legal limit, article), `has_violations` |
 | `GET` | `/search?q=&k=&mode=&documents=` | Retrieval only (`vector`, `keyword`, `hybrid`) |
 | `POST` | `/ask` | Answer a question with cited sources, `answered` and `citations`, token usage and timings; optional `documents` limits it to those ids |
+| `POST` | `/webhooks` | Subscribe a URL to `document.indexed`, `document.deleted`, `answer.flagged`; returns the HMAC secret (generated if not given), the only time it's shown in full |
+| `GET` | `/webhooks` | List subscriptions (secrets masked) |
+| `DELETE` | `/webhooks/{id}` | Remove a subscription |
+| `POST` | `/webhooks/{id}/test` | Send a signed `webhook.test` event now and return the receiver's status |
+| `GET` | `/webhooks/{id}/deliveries` | Recent deliveries: status, attempts, HTTP code, error |
 | `GET` | `/info` | Active provider and models |
 | `GET` | `/health` | Health check |
 
 ### Sample documents
 
-`samples/` holds two fictional job contracts (different salary, probation, leave, remote work) and an annex that amends one of them, for per-document and conflicting-document questions. The annex contains two deliberate defects (leave below the legal minimum, a wrong contract date) that data validation must catch. All people, companies and PIB numbers in them are made up; the Labour Law is the official public text. [`examples/demo/`](examples/demo/) shows real answers over these documents and a script that reproduces them.
+`samples/` holds two fictional job contracts (different salary, probation, leave, remote work) and an annex that amends one of them, for per-document and conflicting-document questions. The annex contains two deliberate defects (leave below the legal minimum, a wrong contract date) that data validation must catch; the audit endpoint catches the first one too. All people, companies and PIB numbers in them are made up; the Labour Law is the official public text. [`examples/demo/`](examples/demo/) shows real answers over these documents and a script that reproduces them.
 
 ### Bulk ingest
 
@@ -321,14 +341,17 @@ app/
   llm.py       OpenAI-compatible client, rate limiting, cached embeddings, chat
   search.py    Semantic, keyword (article lookup + full-text) and hybrid (RRF) retrieval
   rag.py       Prompt construction and answer generation
-  db.py        Schema (pgvector, full-text GIN index) and schema checks
+  compliance.py  Labour Law rules (shared with data validation) and the LLM contract audit
+  webhooks.py  Signed outbound webhooks: subscriptions, background delivery with retries, delivery log
+  db.py        Schema (pgvector, full-text GIN index, webhook tables) and schema checks
   static/      Web UI (single page, no build step)
 scripts/       Bulk ingest, re-chunking, evaluation harness, data validation (+ data_checks.sql)
 eval/          Test set (testset.jsonl), harness runs (runs/), data-validation findings, original eval
 examples/demo/ Real answers from the final run (answers.json) and a script that reproduces them
 samples/       Two fictional job contracts and an annex to one of them
-tests/         Unit tests (chunking, transliteration, stemming, search, rate limiting, page mapping, grading, harness, data checks, API key)
-n8n-nodes-legal-rag/  n8n community node (TypeScript), its tests and example workflows
+tests/         Unit tests (chunking, transliteration, stemming, search, rate limiting, page mapping, grading, harness, data checks, API key, compliance rules) and API tests on a throwaway database (webhooks, audit)
+docs/          5-day deployment playbook
+n8n-nodes-legal-rag/  n8n community nodes (TypeScript), unit and end-to-end tests, example workflows
 deploy/n8n/    Self-hosted n8n (Docker Compose, Postgres 17)
 docker-compose.server.yml  Server override: private database, restart policy, shared proxy network
 .github/       CI (Python tests, n8n node lint/build/test) and npm publishing for the node
@@ -339,5 +362,5 @@ docker-compose.server.yml  Server override: private database, restart policy, sh
 - Cross-encoder re-ranking of retrieved candidates
 - Questions spanning several articles; repeated runs to measure judge and model variance
 - Streaming responses
-- Webhooks from the API (document indexed, answer flagged), so n8n can use real triggers instead of polling
-- Contract-specific extraction (parties, salary, dates) for structured comparisons
+- Cross-document checks in the audit (an annex against the contract it amends), which only the batch validation does today
+- Audit rules for other laws and for collective agreements, with their own test cases

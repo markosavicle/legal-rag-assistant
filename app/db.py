@@ -41,6 +41,30 @@ CREATE TABLE IF NOT EXISTS embedding_cache (
     model      TEXT NOT NULL,
     embedding  vector({settings.embedding_dim}) NOT NULL
 );
+
+-- Outbound webhooks (app/webhooks.py): who to tell about which events, and every delivery attempt.
+CREATE TABLE IF NOT EXISTS webhook_subscriptions (
+    id          SERIAL PRIMARY KEY,
+    url         TEXT NOT NULL,
+    events      TEXT[] NOT NULL,
+    secret      TEXT NOT NULL,              -- HMAC-SHA256 key for X-Legal-RAG-Signature
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+    id               UUID PRIMARY KEY,          -- sent as X-Legal-RAG-Delivery
+    subscription_id  INT NOT NULL REFERENCES webhook_subscriptions(id) ON DELETE CASCADE,
+    event            TEXT NOT NULL,
+    payload          JSONB NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'pending',   -- pending, delivered, failed
+    attempts         INT NOT NULL DEFAULT 0,
+    response_code    INT,
+    error            TEXT,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS webhook_deliveries_subscription_idx ON webhook_deliveries (subscription_id, created_at);
 """
 
 HNSW_INDEX = "CREATE INDEX IF NOT EXISTS chunks_embedding_idx ON chunks USING hnsw (embedding vector_cosine_ops)"

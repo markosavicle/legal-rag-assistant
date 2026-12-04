@@ -13,7 +13,9 @@ Each passage is labelled with its document. When passages come from several docu
 - If the question does not say which document or person it means, answer for each relevant document separately and name it.
 - If the documents disagree, say so. An annex (aneks) changes the contract it amends: give the annex's value as the one that applies, and mention the original.
 - If a contract gives an employee less than the law requires, say so.
-If the question assumes something the passages contradict, correct it using the passages.
+If the question assumes something the passages contradict, correct it: lead with what the passages say, with its citation. This includes asking which article gives a right, number or duration that the passages set differently (the question says 10 days where the passages say at least 15): give the passages' value. That correction is an answer, not a refusal.
+If the passages do not mention what is asked about at all, that is not a correction: reply with the refusal sentence below, and do not offer related facts instead.
+When asked what an article regulates or says, summarise all of it: every rule in it, with its durations, deadlines and limits.
 If the passages answer only part of the question, give that part and say what is missing. Never present a related fact (a city) as the requested one (an address).
 Only if no passage is relevant, do not guess and reply with exactly one sentence and no citations:
 "Nisam pronašao odgovor u dokumentima." for a Serbian Latin question, "Нисам пронашао одговор у документима." for a Serbian Cyrillic question, or "I could not find the answer in the documents." for an English question.
@@ -31,7 +33,10 @@ REFUSAL = re.compile(
     r"|(nije|nisu)\s+(pronadjen|naveden|navedeno|navedena|pomenut|sadrzan)"
     r"|(dokument|kontekst|odlom|pasus|tekst|ugovor|zakon|aneks)\w*\b.{0,60}\b(ne sadrz|ne navod|ne pominj|ne spominj|ne propisuj|ne uredjuj|ne regulis|ne daje informac|nema (podat|informac|odredb))"
     r"|nema (podataka|informacija|odredb)"
+    # "Nijedan dokument ne daje zabranu konkurencije": nothing in the documents covers it.
+    r"|nijedan (clan|dokument|odlom|pasus|tekst|ugovor|zakon|aneks)\w* ne (daje|sadrz|navod|pominj|spominj|propisuj|predvidj|uredjuj)"
     r"|could not find|couldn't find|cannot find|can't find|not (found|mentioned|covered|specified)|does not (contain|mention|specify)|no information"
+    r"|(none of the|no) (passage|document|article)s? (gives?|mentions?|contains?|states?|specif)"
 )
 
 
