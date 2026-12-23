@@ -23,11 +23,7 @@ FILES = ("zakon_primer.txt", "ugovor_primer.txt", "pravilnik_primer.txt")
 CASES = load_cases(CORPUS / "cases.jsonl")
 K = 5
 
-KNOWN_GAPS = {
-    "rg-18": "the 'čl. N' abbreviation is not recognised as an article reference",
-    "rg-20": "only the first of several article numbers is looked up",
-}
-SCORED = [c for c in CASES if c.get("expected") and c["id"] not in KNOWN_GAPS]
+SCORED = [c for c in CASES if c.get("expected")]
 
 
 def test_cases_are_valid():
@@ -92,8 +88,7 @@ def test_mean_recall(indexed, mode):
     assert not missed, summary
 
 
-# Hybrid is left out: rank fusion may put a similar passage above the article the question names.
-@pytest.mark.parametrize("mode", ("vector", "keyword"))
+@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("case", [c for c in SCORED if article_numbers(c["question"])], ids=lambda c: c["id"])
 def test_article_lookup(indexed, case, mode):
     ranks = score(indexed, case, mode)["ranks"]
@@ -108,6 +103,19 @@ def test_article_lookup_skips_transitional_articles(indexed, number, phrase):
     assert len(hits) == 1 and phrase in hits[0].content
 
 
+@pytest.mark.parametrize("heading", ["Čl. 7", "ČLAN 7", "Чл. 7", "ЧЛАН 7", "Član 7. Naslov"])
+def test_article_lookup_finds_every_heading_form(database, heading):
+    with db.connect() as conn, conn.transaction(force_rollback=True):
+        document_id = conn.execute(
+            "INSERT INTO documents (filename, file_hash) VALUES ('forms.txt', 'forms') RETURNING id").fetchone()[0]
+        embedding = fake_embed_texts(conn, ["porez"])[0][0]
+        for i, content in enumerate([f"{heading}\nTekst.", "Član 71\nTekst."]):
+            conn.execute("INSERT INTO chunks (document_id, chunk_index, content, search_text, stems, embedding) "
+                         "VALUES (%s, %s, %s, %s, '', %s)", (document_id, i, content, for_search(content), embedding))
+        hits = article_lookup(conn, "Šta propisuje član 7?", K, [document_id])
+    assert [h.content for h in hits] == [f"{heading}\nTekst."]
+
+
 def test_tied_keyword_scores_are_ordered_by_id(database):
     with db.connect() as conn, conn.transaction(force_rollback=True):
         document_id = conn.execute(
@@ -118,13 +126,3 @@ def test_tied_keyword_scores_are_ordered_by_id(database):
                          "VALUES (%s, %s, 0, 'porez', 'porez', 'porez', %s)", (chunk_id, document_id, embedding))
         hits = full_text_search(conn, "porez", K, [document_id])
     assert [h.chunk_id for h in hits] == [1_000_001, 1_000_002, 1_000_003]
-
-
-@pytest.mark.parametrize("mode", MODES)
-@pytest.mark.parametrize("case", [
-    pytest.param(c, id=c["id"], marks=pytest.mark.xfail(strict=True, reason=KNOWN_GAPS[c["id"]]))
-    for c in CASES if c["id"] in KNOWN_GAPS
-])
-def test_known_gap(indexed, case, mode):
-    scores = score(indexed, case, mode)
-    assert scores["recall"] == 1, f"{mode}: ranks={scores['ranks']}"

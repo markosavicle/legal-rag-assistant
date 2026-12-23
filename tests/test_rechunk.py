@@ -42,6 +42,13 @@ def test_rebuild_restores_the_headings():
     assert [c.text for c in chunk_document(text, size=300, overlap=60)] == [c.text for c in chunks]
 
 
+def test_rebuild_of_a_contract_with_named_clauses():
+    contract = "Član 1.\n" + "\n".join(f"({n}) " + " ".join(f"reč{n}-{i}" for i in range(40)) for n in range(1, 4))
+    chunks = chunk_document(contract, size=200, overlap=40)
+    assert any("⟨(3)⟩" in c.text for c in chunks)
+    assert rebuild_text([(None, c.text) for c in chunks])[0] == contract
+
+
 def test_same_short_article_twice_is_kept():
     law = "ČLAN 5\nBriše se.\nČLAN 5\nBriše se."
     assert rebuild_text([(None, c.text) for c in chunk_document(law)])[0].split() == law.split()

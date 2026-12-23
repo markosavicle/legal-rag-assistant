@@ -52,6 +52,9 @@ def test_article_numbers_in_any_grammatical_case_and_script():
     assert article_numbers("Šta je uređeno članom 36 i člana 2a?") == ["36", "2a"]
     assert article_numbers("Шта каже члан 184?") == ["184"]
     assert article_numbers("Koliko traje godišnji odmor?") == []
+    assert article_numbers("Šta propisuje čl. 7, a šta чл. 8?") == ["7", "8"]
+    assert article_numbers("Uporedi članove 9, 16 i 24a.") == ["9", "16", "24a"]
+    assert article_numbers("Da li član 9 daje 30 dana odmora, i 5 slobodnih?") == ["9"]
 
 
 def test_or_tsquery_matches_any_grammatical_form():
@@ -77,3 +80,10 @@ def test_article_lookup_keeps_the_first_article_with_a_number():
         Hit(4, "ugovor.txt", None, 3, "Član 11.\nUgovorna odredba.", 1.0),
     ]
     assert [h.chunk_id for h in first_occurrences(hits)] == [1, 2, 4]
+
+
+def test_named_articles_are_found_under_every_heading_form():
+    from app.search import named_article_ids
+    contents = ["Čl. 7\nTekst.", "Čl. 7 (nastavak)\nJoš.", "ČLAN 8\nTekst.", "Чл. 9. Наслов\nТекст.", "Član 10\nTekst."]
+    hits = [Hit(i, "zakon.pdf", 1, i, content, 1.0) for i, content in enumerate(contents)]
+    assert named_article_ids("Šta kažu član 7, 8 i 9?", hits) == {0, 1, 2, 3}

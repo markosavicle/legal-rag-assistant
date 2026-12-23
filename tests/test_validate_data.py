@@ -96,6 +96,12 @@ def test_article_gaps_and_repeats():
     assert found[0].message.endswith(": 3") and found[1].message.endswith(": 2")
 
 
+def test_every_heading_form_counts_as_an_article():
+    chunks = ["Član 1.\nTekst.", "Čl. 2\nTekst.", "Čl. 2 (nastavak)\nTekst.", "ČLAN 3\nTekst.", "Чл. 4\nТекст.", "Član 5. Naslov\nTekst."]
+    assert article_findings("zakon.pdf", chunks) == []
+    assert document_type("Čl. 1\ntekst\nČLAN 2\ntekst\n" * 10) == "law"
+
+
 # --- SQL checks against a real database, on rows inserted in a rolled-back transaction ---------
 
 

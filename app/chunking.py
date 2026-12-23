@@ -1,5 +1,17 @@
+"""Split a legal text into chunks that each belong to one article and name the headings above it.
+
+How _articles() classifies a line, in this order:
+1. Article heading: "Član 5", "ČLAN 5", "Čl. 5", optionally with a title on the same line ("Član 6. Naslov").
+   A titled one is rejected when it cites another act (_CITED) or continues the line above it (_continues()).
+2. Structural heading: deo, glava, odeljak, a Roman number or "3. Title" (_LEVELS), unless it is a list item
+   (_is_list_item()). It counts only when an article follows it with no other text in between.
+3. Anything else is text of the current article.
+A line wrongly taken for text only loses a breadcrumb; one wrongly taken for a heading is cited as the wrong
+article. So when in doubt, a rule should answer "text".
+"""
 import hashlib
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 from os.path import commonprefix
 
@@ -17,10 +29,11 @@ _CITED = (
     r"|закон(?:а|ика)|устава|правилника|уредбе|уговора|статута|конвенције|директиве|пословника|кодекса|анекса"
     r"|споразума|одлуке о|став[аоу]?|тачк[аеиу]|\w*(?:[^\Wл]ог|ег|их))\b)"
 )
-# A title is short, starts with a capital and does not end like a sentence. "..." is a table of contents line.
-_TITLE = rf"(?!{_CITED}|[^\n]*\.\.\.)[{_UPPER}](?:[^\n|›⟨⟩]{{0,99}}[^\n|›⟨⟩.;,:\s])?"
+# A title is short, starts with a capital and does not end like a sentence, nor in a verb ("primenjuje se").
+# "..." is a table of contents line.
+_TITLE = rf"(?!{_CITED}|[^\n]*(?:\.\.\.| (?:se|je|su|će|се|је|су|ће)[ \t]*$))[{_UPPER}](?:[^\n|›⟨⟩]{{0,99}}[^\n|›⟨⟩.;,:\s])?"
 ARTICLE_HEADING = re.compile(
-    rf"^[ \t]*({_HEADING})[ \t]*\**(?:[ \t]+(?:[-–—][ \t]+)?{_TITLE})?[ \t]*$", re.MULTILINE)
+    rf"^[ \t]*({_HEADING})[ \t]*\**(?:[ \t]+(?:[-–—][ \t]+)?(?P<title>{_TITLE}))?[ \t]*$", re.MULTILINE)
 
 # Headings above the articles, highest level first, matched on a Latin copy of the line, where the
 # Cyrillic Х that texts use for the Roman X becomes H.
@@ -40,6 +53,10 @@ _CLOSING = re.compile(r"(?=[A-Z])(?i:(?:prelazne|završne)(?: i (?:prelazne|zavr
 _CLAUSE = re.compile(r"^[ \t]*(\(\d{1,2}\)|(?:(?:[Tt]ačka|[Тт]ачка)[ \t]+)?\d{1,2}\))"
                      r"(?!\s*(?:[,.;)]|(?:i|ili|do|ovoga?|stava|člana|zakona|и|или|до|овога?|става|члана|закона)\b))",
                      re.MULTILINE)
+# A point "2)" is over once a new paragraph starts after a full stop.
+_NEW_PARAGRAPH = re.compile(rf"\.\s*\n\s*[{_UPPER}]")
+# The words a line ends with when its sentence must go on ("U skladu sa").
+_PREPOSITION = re.compile(r"\b(?:sa|u|o|od|na|iz|po|za|i|ili|prema|kao)$", re.IGNORECASE)
 
 # Preferred break points, best first.
 SEPARATORS = ("\n\n", ". ", "\n", " ")
@@ -76,27 +93,49 @@ def _new_parents(previous: tuple[str, ...], current: tuple[str, ...]) -> tuple[s
     return current[len(commonprefix([previous, current])):]
 
 
+def _ends_sentence(line: str) -> bool:
+    return line.rstrip("*\"'“”»]").endswith((".", "!", "?", ":", ";", ")"))
+
+
+def _continues(text: str, m: re.Match, before: str) -> bool:
+    """Whether the line `m` ("Član 7. Republika Srbija garantuje") goes on with the sentence of the line before it."""
+    if not before or _ends_sentence(before) or text.endswith("\n\n", 0, m.start()):
+        return False
+    after = text[m.end() + 1:m.end() + 3]
+    return bool(_PREPOSITION.search(to_latin(before))) or after[:1].islower() and after[1:] != ")"  # "a)" opens a list
+
+
+def _is_list_item(number: int, item: int | None, before: str, in_article: bool, numbered: bool) -> bool:
+    """Whether "N. Laptop" is an item of a list in the text rather than the title of a section."""
+    # shortcut: "2. Title" right after an empty section "1. Title" is taken for a list too.
+    if before.endswith(":") or item == number - 1:
+        return True
+    # Section 1 opens a chapter. Inside an article, "1." is a list when it follows an unfinished sentence
+    # or when the chapter already has numbered sections.
+    return number == 1 and in_article and (numbered or not _ends_sentence(before))
+
+
 def _articles(text: str) -> list[tuple[int, int, tuple[str, ...]]]:
     """(start, end, parent headings) of the preamble and of each article, without the heading lines between them."""
     articles, start, parents = [], 0, ()
     path: dict[int, str] = {}  # current heading of each level, highest first
     block: list[tuple[int, int]] = []  # (offset, level) of the headings directly above the current line
-    item, before = None, ""  # last "N." seen since the last article or chapter, and the previous line
+    item, before = None, ""  # last "N." seen since the last article or chapter; the previous line if it was text
     for m in re.finditer(r"\S[^\n]*", text):
         line = m.group().rstrip()
-        if ARTICLE_HEADING.match(line):
+        heading = ARTICLE_HEADING.match(line)
+        if heading and not (heading["title"] and _continues(text, m, before)):
             new = _new_parents(parents, tuple(path.values()))
             # A repeated heading would not be restored by rebuild_text(), so it stays in the previous article.
             articles.append((start, block[-len(new)][0] if new else m.start(), parents))
             start, parents = m.start(), tuple(path.values())
             path.pop(SUBTITLE, None)  # it belongs to one article only
-            block, item, before = [], None, line
+            block, item, before = [], None, ""
             continue
         level = _level(line)
         if number := re.match(r"(\d{1,2})\. ?\D", line):
-            # "1. Laptop / 2. Telefon" at the end of an article is a list, not two titles.
-            # shortcut: "2. Title" right after an empty section "1. Title" is taken for a list too.
-            if level == NUMBERED and (before.endswith(":") or item == int(number[1]) - 1):
+            in_article = bool(articles) and not block
+            if level == NUMBERED and _is_list_item(int(number[1]), item, before, in_article, NUMBERED in path):
                 level = None
             item = int(number[1])
         if block and block[-1][1] <= ROMAN:
@@ -120,7 +159,7 @@ def _articles(text: str) -> list[tuple[int, int, tuple[str, ...]]]:
             block.append((m.start(), level))
             if level <= ROMAN:
                 item = None
-        before = line
+        before = line if level is None else ""
     return [*articles, (start, len(text), parents)]
 
 
@@ -164,13 +203,16 @@ def chunk_spans(text: str, size: int = 800, overlap: int = 150) -> list[tuple[in
     return spans
 
 
-def _clause(article: str, start: int) -> str | None:
-    """The marker of the explicitly numbered clause that `start` is in, if any."""
-    for m in reversed([m for m in _CLAUSE.finditer(article) if m.start(1) <= start]):
-        # A point "2)" is over once a new paragraph starts after its full stop; "(2)" lasts until "(3)".
-        if m[1].startswith("(") or not re.compile(rf"\.\s*\n\s*[{_UPPER}]").search(article, m.end(), start + 1):
-            return m[1]
-    return None
+def _clauses(article: str) -> list[tuple[int, str]]:
+    """(offset, marker) of every place where the explicitly numbered clause changes; "" is no clause."""
+    events = [(m.end() - 1, "") for m in _NEW_PARAGRAPH.finditer(article)]
+    events += [(m.start(1), m[1]) for m in _CLAUSE.finditer(article)]
+    changes, paragraph = [(0, "")], ""
+    for offset, marker in sorted(events):
+        if marker.startswith("("):  # "(2)" lasts until "(3)", also after its points
+            paragraph = marker
+        changes.append((offset, marker or paragraph))
+    return changes
 
 
 def chunk_text(text: str, size: int = 800, overlap: int = 150) -> list[str]:
@@ -183,20 +225,22 @@ def chunk_document(text: str, size: int = 800, overlap: int = 150) -> list[Chunk
 
     When a long article needs several chunks, the later ones are prefixed with the article
     heading, so every chunk says which article it belongs to (for citations and keyword search).
-    The second line of each chunk names the headings above the article: "⟨VIII ZARADA › 3. Minimalna zarada⟩".
+    The second line of each chunk names the headings above the article: "⟨VIII ZARADA › 3. Minimalna zarada⟩",
+    and in later chunks the numbered clause they start in: "⟨VIII ZARADA › (2)⟩", or "⟨(2)⟩" without headings.
     """
     text = normalize(text)
     chunks: list[Chunk] = []
     for a, b, parents in _articles(text):
         article = text[a:b].rstrip()
         match = ARTICLE_HEADING.match(article)
+        clauses = _clauses(article)
         for i, (s, e) in enumerate(chunk_spans(article, size, overlap)):
             first, newline, rest = article[s:e].partition("\n")
             crumbs = parents
             if i > 0 and match:
                 first, newline, rest = match[1], "\n", article[s:e]
                 first += " (наставак)" if first.startswith("Ч") else " (nastavak)"
-                if parents and (clause := _clause(article, s)):
+                if clause := clauses[bisect_right(clauses, s, key=lambda c: c[0]) - 1][1]:
                     crumbs = (*parents, clause)
             if crumbs:
                 first += f"\n⟨{' › '.join(crumbs)}⟩"

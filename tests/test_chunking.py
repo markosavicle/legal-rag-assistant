@@ -2,7 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from app.chunking import chunk_document, chunk_text, normalize, split_articles
+from app import chunking
+from app.chunking import _clauses, chunk_document, chunk_text, normalize, split_articles
 
 LAW = """ZAKON O PRIMERU
 
@@ -128,6 +129,52 @@ def test_wrapped_reference_is_not_a_heading(line):
     assert first_lines(f"Član 1.\nU skladu sa odredbama\n{line}\nzaposleni ima pravo na odmor.") == ["Član 1."]
 
 
+@pytest.mark.parametrize("text", [
+    "Član 1.\nU skladu sa\nČlan 7. Republika Srbija garantuje\nprava.",
+    "Član 1.\nU skladu sa\nČlan 7. Zakon o radu\nZaposleni ima pravo.",
+    "Član 1.\nU skladu sa odredbama\nČlan 7. Republika Srbija garantuje\nprava.",
+    "Član 1.\nTekst.\nČlan 5 Zakon o radu primenjuje se\nna sve zaposlene.",
+    "Члан 1.\nУ складу са\nЧлан 7. Република Србија гарантује\nправа.",
+    "Члан 1.\nТекст.\nЧлан 5 Закон о раду примењује се\nна све запослене.",
+])
+def test_wrapped_sentence_with_a_capital_is_not_a_heading(text):
+    assert split_articles(text) == [text]
+
+
+@pytest.mark.parametrize("before", ["Tekst.", "1) laptop\n2) telefon", "Bonus | 5.000", "GLAVA II", "Tekst\n"])
+def test_titled_heading_splits_whatever_the_line_before(before):
+    text = f"Član 1.\n{before}\nČlan 2. Naslov\nZaposleni ima pravo."
+    assert first_lines(text) == ["Član 1.", "Član 2. Naslov"]
+
+
+@pytest.mark.parametrize("body", ["Član 1.\nTekst.\n", "Član 1.\nTekst\n\n"])
+def test_title_wrapped_onto_a_second_line_still_splits(body):
+    text = body + "Član 2. Razlog za otkaz ugovora\no radu\nTekst."
+    assert first_lines(text) == ["Član 1.", "Član 2. Razlog za otkaz ugovora"]
+
+
+def test_titled_heading_with_a_lettered_list_splits():
+    assert first_lines("Član 1.\nTekst\nČlan 2. Pojmovi\na) zaposleni") == ["Član 1.", "Član 2. Pojmovi"]
+
+
+@pytest.mark.parametrize("article", [
+    "Član 1.\nPoslodavac obezbeđuje\n1. Laptop", "Član 1.\n1. Laptop", "Члан 1.\nПослодавац обезбеђује\n1. Лаптоп",
+])
+def test_single_item_list_stays_in_its_article(article):
+    assert [c.text for c in chunk_document(f"{article}\nČlan 2.\nTekst.")] == [article, "Član 2.\nTekst."]
+
+
+def test_single_item_list_inside_a_numbered_section_stays():
+    chunks = chunk_document("GLAVA I\n1. Oprema\nČlan 1.\nPoslodavac daje opremu.\n1. Laptop\nČlan 2.\nTekst.")
+    assert [c.text for c in chunks] == [
+        "Član 1.\n⟨GLAVA I › 1. Oprema⟩\nPoslodavac daje opremu.\n1. Laptop", "Član 2.\n⟨GLAVA I › 1. Oprema⟩\nTekst."]
+
+
+@pytest.mark.parametrize("before", ["PRAVILNIK O RADU", "GLAVA I", "Član 1.\nTekst.", "Član 1.\n(brisan)"])
+def test_first_numbered_section_is_a_title(before):
+    assert chunk_document(f"{before}\n1. Zarada\nČlan 2.\nTekst.")[-1].text.splitlines()[1].endswith("1. Zarada⟩")
+
+
 @pytest.mark.parametrize("heading", [
     "3. Minimalna zarada", "VIII ZARADA", "GLAVA II", "X. PRAVA ZAPOSLENIH", "ČETVRTI DEO", "Odeljak 2. Naknade",
     "3. Минимална зарада", "ГЛАВА II", "Х. ПРАВА ЗАПОСЛЕНИХ", "ШЕСТИ ДЕО",
@@ -174,9 +221,28 @@ def test_continuations_name_the_marked_clause(markers):
     assert seen == set("abcd")
 
 
-def test_no_breadcrumb_without_parents():
-    chunks = chunk_document(f"Član 1.\n(2) {words('reč')}", size=200, overlap=40)
+def test_no_breadcrumb_without_parents_and_clauses():
+    chunks = chunk_document(f"Član 1.\n{words('reč')}", size=200, overlap=40)
     assert len(chunks) > 1 and not any("⟨" in c.text for c in chunks)
+
+
+def test_clause_is_named_without_parents():
+    chunks = chunk_document(f"Član 1.\n(2) {words('reč')}", size=200, overlap=40)
+    assert "⟨" not in chunks[0].text
+    assert len(chunks) > 1 and all(c.text.startswith("Član 1. (nastavak)\n⟨(2)⟩\n") for c in chunks[1:])
+
+
+def test_point_ends_with_its_paragraph_and_the_numbered_paragraph_goes_on():
+    article = "Član 1.\n1) a.\nNovi stav.\n(2) b:\n1) c;\n2) d.\nNastavak stava.\n(3) e"
+    markers = [marker for _, marker in _clauses(article)]
+    assert markers == ["", "1)", "", "(2)", "1)", "2)", "(2)", "(3)"]
+
+
+def test_clauses_of_a_huge_article_are_scanned_once(monkeypatch):
+    calls = []
+    monkeypatch.setattr(chunking, "_clauses", lambda article: calls.append(article) or _clauses(article))
+    chunks = chunk_document("Član 1.\n" + "\n".join(f"{i % 99 + 1}) {words('reč', 10)}." for i in range(500)))
+    assert len(chunks) > 20 and len([c for c in calls if c]) == 1  # the other call is the empty preamble
 
 
 def test_bom_does_not_hide_the_first_article():

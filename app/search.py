@@ -64,12 +64,13 @@ def build_or_tsquery(query: str) -> str | None:
     return " | ".join(terms) or None
 
 
-# "član 62", "članom 36", "člana 2a" in a question.
-ARTICLE_REFERENCE = re.compile(r"\bčlan\w*\s+(\d+[a-z]?)\b")
+# "član 62", "članom 36", "čl. 2a", "članovima 9, 16 i 24" in a question.
+ARTICLE_REFERENCE = re.compile(r"\bč(?:lan\w*\s|l\b\.?)\s*(\d+[a-z]?\b(?:\.?(?:\s*,|\s+i|\s+ili)\s+\d+[a-z]?\b)*)")
 
 
 def article_numbers(query: str) -> list[str]:
-    return list(dict.fromkeys(ARTICLE_REFERENCE.findall(for_search(query).lower())))
+    references = ARTICLE_REFERENCE.findall(for_search(query).lower())
+    return list(dict.fromkeys(number for r in references for number in re.findall(r"\d+[a-z]?", r)))
 
 
 def article_lookup(conn, query: str, k: int, documents: list[int] | None = None) -> list[Hit]:
@@ -80,12 +81,13 @@ def article_lookup(conn, query: str, k: int, documents: list[int] | None = None)
     rows = conn.execute(
         _SELECT.format(score="1.0")
         + f" WHERE c.search_text ~* %(pattern)s AND {_in_scope(documents)} ORDER BY c.document_id, c.chunk_index",
-        {"pattern": rf"^član ({'|'.join(numbers)})\.?(\s|$)", "documents": documents},
+        {"pattern": rf"^[Čč](lan|l\.) ({'|'.join(numbers)})\.?(\s|$)", "documents": documents},
     ).fetchall()
     return first_occurrences([Hit(*row) for row in rows])[:k]
 
 
-_HEADING = re.compile(r"^član (\d+[a-z]?)\.?\s*(\(nastavak\))?")
+# The heading a chunk starts with, on lower-case Latin text: "član 5", "čl. 5", "član 5. (nastavak)".
+CHUNK_HEADING = re.compile(r"^č(?:lan|l\.) (\d+[a-z]?)\.?\s*(\(nastavak\))?")
 
 
 def first_occurrences(hits: list[Hit]) -> list[Hit]:
@@ -97,7 +99,7 @@ def first_occurrences(hits: list[Hit]) -> list[Hit]:
     """
     kept, last_index = [], {}
     for hit in hits:
-        m = _HEADING.match(for_search(hit.content).lower())
+        m = CHUNK_HEADING.match(for_search(hit.content).lower())
         if not m:
             continue
         key = (hit.filename, m.group(1))
@@ -113,7 +115,7 @@ def first_occurrences(hits: list[Hit]) -> list[Hit]:
 def named_article_ids(query: str, hits: list[Hit]) -> set[int]:
     """Chunk ids, among `hits`, of the articles a question names: what article_lookup() found."""
     numbers = article_numbers(query)
-    named = [h for h in hits if (m := _HEADING.match(for_search(h.content).lower())) and m.group(1) in numbers]
+    named = [h for h in hits if (m := CHUNK_HEADING.match(for_search(h.content).lower())) and m.group(1) in numbers]
     return {h.chunk_id for h in first_occurrences(sorted(named, key=lambda h: (h.filename, h.chunk_index)))}
 
 
@@ -162,8 +164,9 @@ def search(conn, query: str, query_embedding, k: int, mode: str = "vector", docu
         return keyword_search(conn, query, k, documents)
     if mode == "hybrid":
         candidates = k * CANDIDATE_MULTIPLIER
+        # Both lists start with the articles the question names, so fusion cannot rank other chunks above them.
         return reciprocal_rank_fusion([
-            vector_search(conn, query_embedding, candidates, documents),
+            search(conn, query, query_embedding, candidates, "vector", documents),
             keyword_search(conn, query, candidates, documents),
         ])[:k]
     raise ValueError(f"Unknown search mode: {mode}")
