@@ -1,12 +1,19 @@
 import hashlib
+import re
 from bisect import bisect_right
 from pathlib import Path
 
 from docx import Document as DocxDocument
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.oxml.ns import qn
+from docx.oxml.parser import parse_xml
+from docx.table import Table, _Cell
+from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
 from app import llm
 from app.chunking import chunk_document, normalize, text_hash
+from app.chunking import ARTICLE_HEADING
 from app.config import settings
 from app.stemmer import stem_text
 from app.text import for_search, script
@@ -19,6 +26,58 @@ class DuplicateDocumentError(Exception):
         super().__init__(f"This file is already indexed as '{filename}' (document {document_id}).")
 
 
+# A header or footer line that is only a page number: "3", "- 3 -", "3/5", "Strana 3 od 5".
+_PAGE_NUMBER = re.compile(r"(?:(?:strana|str\.|страна|стр\.|page)\s*)?[-–—]?\s*\d{0,3}\s*(?:(?:/|od|од|of)\s*\d{0,3})?\s*[-–—]?",
+                          re.IGNORECASE)
+
+
+def _block_lines(container) -> list[str]:
+    """Paragraphs and table rows of a document, header, footer or table cell, in reading order."""
+    lines = []
+    for block in container.iter_inner_content():
+        if not isinstance(block, Table):
+            lines.append(block.text)
+            continue
+        for tr in block._tbl.tr_lst:
+            cells = []
+            # The row's own XML cells, so a merged cell comes once (row.cells repeats it).
+            for tc in tr.tc_lst:
+                text = "\n".join(_block_lines(_Cell(tc, block))).strip()
+                # A layout table can hold a whole article: its heading must stay on its own line.
+                cells.append(text if ARTICLE_HEADING.search(text) else " ".join(text.split()))
+            if any(cells):
+                lines.append(" | ".join(c for c in cells if c))
+    return lines
+
+
+def _docx_text(path: Path) -> str:
+    doc = DocxDocument(path)
+    headers, footers = {}, {}  # dicts as ordered sets: each distinct text once
+    for section in doc.sections:
+        first = section.different_first_page_header_footer
+        even = doc.settings.odd_and_even_pages_header_footer
+        for found, part, shown in (
+            (headers, section.first_page_header, first), (headers, section.header, True),
+            (headers, section.even_page_header, even), (footers, section.first_page_footer, first),
+            (footers, section.footer, True), (footers, section.even_page_footer, even),
+        ):
+            if shown and not part.is_linked_to_previous:
+                lines = [x for x in _block_lines(part) if not _PAGE_NUMBER.fullmatch(x.strip())]
+                if lines:
+                    found["\n".join(lines)] = None
+    footnotes = []
+    try:
+        root = parse_xml(doc.part.part_related_by(RT.FOOTNOTES).blob)
+    except KeyError:  # the file has no footnotes part
+        pass
+    else:
+        for note in root.iterchildren(qn("w:footnote")):
+            if note.get(qn("w:type"), "normal") == "normal":  # not a separator entry
+                texts = (Paragraph(p, None).text.strip() for p in note.iter(qn("w:p")))
+                footnotes.extend(t for t in texts if t)
+    return "\n".join([*headers, *_block_lines(doc), *footers, *footnotes])
+
+
 def extract_pages(path: Path) -> list[tuple[int | None, str]]:
     """Return (page number, text) pairs. Formats without pages yield a single (None, text) pair."""
     suffix = path.suffix.lower()
@@ -26,7 +85,7 @@ def extract_pages(path: Path) -> list[tuple[int | None, str]]:
         reader = PdfReader(path)
         return [(i + 1, page.extract_text() or "") for i, page in enumerate(reader.pages)]
     if suffix == ".docx":
-        return [(None, "\n".join(p.text for p in DocxDocument(path).paragraphs))]
+        return [(None, _docx_text(path))]
     if suffix in (".txt", ".md"):
         return [(None, path.read_text(encoding="utf-8"))]
     raise ValueError(f"Unsupported file type: {suffix}")
