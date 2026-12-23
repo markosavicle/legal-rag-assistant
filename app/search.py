@@ -123,7 +123,7 @@ def full_text_search(conn, query: str, k: int, documents: list[int] | None = Non
         return []
     rows = conn.execute(
         _SELECT.format(score="ts_rank_cd(c.tsv, to_tsquery('simple', %(q)s))")
-        + f" WHERE c.tsv @@ to_tsquery('simple', %(q)s) AND {_in_scope(documents)} ORDER BY score DESC LIMIT %(k)s",
+        + f" WHERE c.tsv @@ to_tsquery('simple', %(q)s) AND {_in_scope(documents)} ORDER BY score DESC, c.id LIMIT %(k)s",
         {"q": tsquery, "k": k, "documents": documents},
     ).fetchall()
     return [Hit(*row) for row in rows]
