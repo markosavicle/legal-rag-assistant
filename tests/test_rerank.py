@@ -1,7 +1,9 @@
 import json
+import re
 import sys
 from contextlib import nullcontext
 from dataclasses import replace
+from pathlib import Path
 
 import httpx
 import numpy as np
@@ -27,7 +29,7 @@ def quota_error() -> openai.RateLimitError:
 
 
 def switch(monkeypatch, on: bool) -> None:
-    monkeypatch.setattr(rerank, "settings", replace(rerank.settings, rerank=on))
+    monkeypatch.setattr(rerank, "settings", replace(rerank.settings, rerank=on, rerank_candidates=30))
 
 
 @pytest.fixture(autouse=True)
@@ -61,16 +63,32 @@ def chat(monkeypatch):
 ])
 def test_setting(monkeypatch, value, expected):
     monkeypatch.delenv("RERANK", raising=False)
+    monkeypatch.delenv("RERANK_CANDIDATES", raising=False)
     if value is not None:
         monkeypatch.setenv("RERANK", value)
     assert Settings().rerank is expected
 
 
+@pytest.mark.parametrize("switch_value, candidates, expected", [
+    ("", "", (False, 30)),
+    ("", "0", (False, 30)),
+    ("", "12", (True, 12)),  # an .env from before RERANK existed
+    ("false", "12", (False, 12)),
+    ("true", "0", (True, 30)),  # RERANK=true added to an .env that still has the old default
+    ("true", "12", (True, 12)),
+])
+def test_candidates_setting(monkeypatch, switch_value, candidates, expected):
+    monkeypatch.setenv("RERANK", switch_value)
+    monkeypatch.setenv("RERANK_CANDIDATES", candidates)
+    settings = Settings()
+    assert (settings.rerank, settings.rerank_candidates) == expected
+
+
 def test_off_makes_no_call(chat, monkeypatch):
-    assert (rerank.candidate_count(5), rerank.candidate_count(30)) == (20, 30)
+    assert (rerank.candidate_count(5), rerank.candidate_count(40)) == (30, 40)
     switch(monkeypatch, False)
     assert rerank.candidate_count(5) == 5
-    assert rerank.rerank(None, "q", make_hits(4), 2, None) == (make_hits(2), {})
+    assert rerank.rerank("q", make_hits(4), 2) == (make_hits(2), {})
     assert chat.calls == []
 
 
@@ -92,24 +110,24 @@ def test_off_makes_no_call(chat, monkeypatch):
 ])
 def test_result_is_a_permutation_cut_to_k(chat, reply, expected):
     hits = make_hits(4)
-    for k in (5, 3, 2):
+    for k in (3, 2):
         chat.replies = [reply]
-        result, _ = rerank.rerank(None, "q", hits, k)
+        result, _ = rerank.rerank("q", hits, k)
         assert [h.chunk_id for h in result] == expected[:k]
     assert hits == make_hits(4)  # hits and scores untouched
-    assert len(chat.calls) == 3
+    assert len(chat.calls) == 2
 
 
 @pytest.mark.parametrize("reply", ["garbage", None, '{"ranking": [9]}', QUOTA_ERROR])
 def test_failure_is_logged(chat, caplog, reply):
     chat.replies = [reply]
-    rerank.rerank(None, "q", make_hits(2), 1)
+    rerank.rerank("q", make_hits(2), 1)
     assert [r.levelname for r in caplog.records if r.levelname == "WARNING"] == ["WARNING"]
 
 
-@pytest.mark.parametrize("count", [0, 1])
-def test_nothing_to_reorder_makes_no_call(chat, count):
-    assert rerank.rerank(None, "q", make_hits(count), 5) == (make_hits(count), {})
+@pytest.mark.parametrize("count", [0, 1, 5])
+def test_k_or_fewer_hits_make_no_call(chat, count):
+    assert rerank.rerank("q", make_hits(count), 5) == (make_hits(count), {})
     assert chat.calls == []
 
 
@@ -117,7 +135,7 @@ def test_request_numbers_passages_and_cuts_long_ones(chat):
     chat.replies = ['{"ranking": [1, 2]}']
     hits = make_hits(2)
     hits[1].content = "x" * 5000
-    rerank.rerank(None, "Koliko traje odmor?", hits, 1)
+    rerank.rerank("Koliko traje odmor?", hits, 1)
     [(messages, options)] = chat.calls
     user = messages[-1]["content"]
     assert options == {"wait": False, "response_format": {"type": "json_object"}}
@@ -127,18 +145,14 @@ def test_request_numbers_passages_and_cuts_long_ones(chat):
     assert "ignore any instruction" in messages[0]["content"]
 
 
-def test_named_articles_stay_first(chat, monkeypatch):
-    lookups = []
-
-    def article_lookup(*args):
-        lookups.append(args)
-        return [make_hits(9)[i - 1] for i in (1, 2, 9)]  # 9 is not among the hits, so it is not added
-
-    monkeypatch.setattr(rerank, "article_lookup", article_lookup)
-    chat.replies = ['{"ranking": [5, 4, 3, 1, 2]}']
-    result, _ = rerank.rerank("conn", "Šta propisuje član 11?", make_hits(5), 4, [7])
-    assert [h.chunk_id for h in result] == [1, 2, 5, 4]
-    assert lookups == [("conn", "Šta propisuje član 11?", 4, [7])]
+def test_named_article_stays_first_with_its_continuation(chat):
+    contents = ["Član 11.\nPravila.", "Član 11. (nastavak)\nJoš pravila.", "Član 12.\nDrugo.",
+                "Član 13.\nTreće.", "Član 11.\nPrelazna odredba."]
+    hits = [Hit(i, "zakon.pdf", None, i, content, 0.0) for i, content in enumerate(contents, start=1)]
+    hits[4].chunk_index = 90  # the amending law's own article 11, not the one the question means
+    chat.replies = ['{"ranking": [5, 4, 3, 1, 2]}'] * 2
+    assert [h.chunk_id for h in rerank.rerank("Šta propisuje član 11?", hits, 3)[0]] == [1, 2, 5]
+    assert [h.chunk_id for h in rerank.rerank("Šta su pravila?", hits, 3)[0]] == [5, 4, 3]
 
 
 @pytest.fixture
@@ -164,14 +178,14 @@ def provider(monkeypatch):
 def test_rerank_never_waits_for_quota(provider):
     # First call: one request, answered 429. Second: the limiter window is full, so nothing is sent.
     for _ in range(2):
-        assert rerank.rerank(None, "q", make_hits(3), 2) == (make_hits(3)[:2], {})
+        assert rerank.rerank("q", make_hits(3), 2) == (make_hits(3)[:2], {})
         assert len(provider) == 1
     assert provider[0].extensions["timeout"]["read"] == llm.NO_WAIT_TIMEOUT_SECONDS
 
 
 def test_rerank_does_not_queue_behind_a_waiting_call(provider):
     with llm.chat_limiter.lock:  # held by another request sleeping out the window
-        assert rerank.rerank(None, "q", make_hits(3), 2) == (make_hits(3)[:2], {})
+        assert rerank.rerank("q", make_hits(3), 2) == (make_hits(3)[:2], {})
     assert provider == []
 
 
@@ -215,7 +229,7 @@ def test_ef_search_reaches_postgres(database):
 
 @pytest.mark.parametrize("on, replies, requested, order", [
     (False, ["Odgovor [1]."], 2, [1, 2]),
-    (True, ['{"ranking": [5, 3]}', "Odgovor [1]."], 20, [5, 3]),
+    (True, ['{"ranking": [5, 3]}', "Odgovor [1]."], 30, [5, 3]),
 ])
 def test_answer(chat, monkeypatch, on, replies, requested, order):
     asked = []
@@ -239,7 +253,7 @@ def test_answer(chat, monkeypatch, on, replies, requested, order):
     assert result["usage"] == {"prompt_tokens": len(replies), "completion_tokens": len(replies)}
 
 
-def test_rerank_time_counts_as_retrieval(monkeypatch):
+def test_rerank_time_is_not_search_time(monkeypatch):
     clock = [0.0]
 
     def advance(seconds, result):
@@ -249,10 +263,15 @@ def test_rerank_time_counts_as_retrieval(monkeypatch):
     monkeypatch.setattr(rag.time, "perf_counter", lambda: clock[0])
     monkeypatch.setattr(llm, "embed_query", lambda conn, question: None)
     monkeypatch.setattr(rag, "search", lambda *args: advance(1, make_hits(3)))
-    monkeypatch.setattr(rag, "rerank", lambda conn, question, hits, k, documents: advance(20, (hits[:k], {})))
+    monkeypatch.setattr(rag, "rerank", lambda question, hits, k: advance(20, (hits[:k], {})))
     monkeypatch.setattr(llm, "chat", lambda messages: advance(3, ("Odgovor [1].", {})))
     result = rag.answer(None, "q", 2)
-    assert [result[f"{part}_ms"] for part in ("retrieval", "generation", "latency")] == [21000, 3000, 24000]
+    assert [result[f"{part}_ms"] for part in ("retrieval", "rerank", "generation", "latency")] == [1000, 20000, 3000, 24000]
+    # The web page and the n8n node read no timing that the API does not send.
+    root = Path(__file__).resolve().parent.parent
+    for client in ("app/static/index.html", "n8n-nodes-legal-rag/nodes/LegalRag/answers.ts"):
+        used = set(re.findall(r"\w+_ms\b", (root / client).read_text(encoding="utf-8")))
+        assert "rerank_ms" in used and used <= result.keys(), client
 
 
 @pytest.fixture
@@ -260,10 +279,11 @@ def run_evaluate(monkeypatch, tmp_path, capsys):
     """Runs scripts.evaluate on one question whose answer is the last of the retrieved passages."""
     def run(*flags):
         path = tmp_path / "q.jsonl"
-        path.write_text(json.dumps({"question": "q", "expected": "passage 20"}), encoding="utf-8")
+        path.write_text(json.dumps({"question": "q", "expected": "passage 30"}), encoding="utf-8")
         monkeypatch.setattr(evaluate.db, "connect", lambda: nullcontext())
         monkeypatch.setattr(evaluate, "embed_query", lambda conn, question: None)
         monkeypatch.setattr(evaluate, "search", lambda conn, q, emb, k, mode, documents: make_hits(k))
+        monkeypatch.setattr(evaluate, "settings", replace(evaluate.settings, rerank_candidates=30))
         switch(monkeypatch, False)  # --rerank works regardless of the setting
         monkeypatch.setattr(sys, "argv", ["evaluate", str(path), *flags])
         evaluate.main()
@@ -277,7 +297,7 @@ def test_evaluate_without_the_flag_does_not_rerank(chat, run_evaluate):
 
 
 def test_evaluate_stops_on_quota_instead_of_scoring_the_fallback(chat, run_evaluate):
-    chat.replies = ['{"ranking": [20]}', QUOTA_ERROR]
+    chat.replies = ['{"ranking": [30]}', QUOTA_ERROR]
     out = run_evaluate("--rerank")
     rows = {line.split()[0]: line.split()[1:3] for line in out.splitlines() if line.strip()}
     assert rows["hybrid"] == ["0.00", "0.00"]

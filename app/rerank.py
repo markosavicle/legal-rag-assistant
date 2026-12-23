@@ -5,12 +5,10 @@ import re
 
 from app import llm
 from app.config import settings
-from app.search import Hit, article_lookup
+from app.search import Hit, named_article_ids
 
 log = logging.getLogger("uvicorn.error")
 
-# Passages retrieved for the model to choose from.
-CANDIDATES = 20
 # A chunk at the default CHUNK_SIZE (800) goes whole; this bounds the prompt when chunks are larger.
 MAX_PASSAGE_CHARS = 1000
 
@@ -25,7 +23,7 @@ Reply with JSON only, listing every passage number once: {"ranking": [passage nu
 
 def candidate_count(k: int) -> int:
     """How many hits to request from search() so that rerank() can return k."""
-    return max(k, CANDIDATES) if settings.rerank else k
+    return max(k, settings.rerank_candidates) if settings.rerank else k
 
 
 def build_messages(question: str, hits: list[Hit]) -> list[dict]:
@@ -54,12 +52,11 @@ def parse_ranking(text: str | None, count: int) -> list[int] | None:
     return list(dict.fromkeys([*valid, *range(1, count + 1)])) if valid else None
 
 
-def rerank_or_raise(conn, question: str, hits: list[Hit], k: int, documents: list[int] | None = None,
-                    wait: bool = True) -> tuple[list[Hit], dict]:
+def rerank_or_raise(question: str, hits: list[Hit], k: int, wait: bool = True) -> tuple[list[Hit], dict]:
     """Like rerank(), but it ignores the setting, waits for the chat quota and lets provider errors
     propagate, so an evaluation never scores a failed call."""
-    if len(hits) < 2:  # nothing to reorder
-        return hits[:k], {}
+    if len(hits) <= k:  # all of them are kept anyway, so save the chat quota for the answer
+        return hits, {}
     text, usage = llm.chat(build_messages(question, hits), wait=wait, response_format={"type": "json_object"})
     log.info("Reranked %d passages, tokens: %s", len(hits), usage)
     order = parse_ranking(text, len(hits))
@@ -67,17 +64,17 @@ def rerank_or_raise(conn, question: str, hits: list[Hit], k: int, documents: lis
         log.warning("Reranker reply could not be parsed, keeping the search order: %.120r", text)
         return hits[:k], usage
     # The prompt asks for named articles first; this guarantees it, continuation chunks included.
-    named = {h.chunk_id for h in article_lookup(conn, question, k, documents)}
+    named = named_article_ids(question, hits)
     ranked = sorted((hits[n - 1] for n in order), key=lambda h: h.chunk_id not in named)
     return ranked[:k], usage
 
 
-def rerank(conn, question: str, hits: list[Hit], k: int, documents: list[int] | None = None) -> tuple[list[Hit], dict]:
+def rerank(question: str, hits: list[Hit], k: int) -> tuple[list[Hit], dict]:
     """The k most relevant hits, best first, and the tokens used. Any failure keeps the search order."""
     if not settings.rerank:
         return hits[:k], {}
     try:
-        return rerank_or_raise(conn, question, hits, k, documents, wait=False)
+        return rerank_or_raise(question, hits, k, wait=False)
     except Exception as e:  # not only openai.APIError: a malformed provider response must not fail /ask either
         log.warning("Reranking failed, keeping the search order: %s", e)
         return hits[:k], {}

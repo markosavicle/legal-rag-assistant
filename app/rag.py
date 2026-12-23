@@ -139,8 +139,9 @@ def answer(conn, question: str, k: int, mode: str = "vector", documents: list[in
     started = time.perf_counter()
     query_embedding = llm.embed_query(conn, question) if mode != "keyword" else None
     hits = search(conn, question, query_embedding, candidate_count(k), mode, documents)
-    hits, rerank_usage = rerank(conn, question, hits, k, documents)
     retrieved = time.perf_counter()
+    hits, rerank_usage = rerank(question, hits, k)
+    reranked = time.perf_counter()
 
     if not hits:
         text, usage = "I could not find anything relevant in the uploaded documents.", {}
@@ -162,5 +163,6 @@ def answer(conn, question: str, k: int, mode: str = "vector", documents: list[in
         "usage": {name: usage.get(name, 0) + rerank_usage.get(name, 0) for name in usage | rerank_usage},
         "latency_ms": round((finished - started) * 1000),
         "retrieval_ms": round((retrieved - started) * 1000),
-        "generation_ms": round((finished - retrieved) * 1000),
+        "rerank_ms": round((reranked - retrieved) * 1000),
+        "generation_ms": round((finished - reranked) * 1000),
     }
