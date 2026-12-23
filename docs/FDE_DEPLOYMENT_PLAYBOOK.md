@@ -111,6 +111,7 @@ or per subscription, `GET /webhooks/{id}/deliveries`.
 | Trigger executions fail with 401 | The trigger's stored secret no longer matches the registration | Deactivate and re-activate the workflow; it re-registers with a new secret |
 | An unanswerable question wasn't escalated | `/ask` returned `answered: true` for it | Add the answer's wording to the refusal test in `tests/`, fix `REFUSAL` in `app/rag.py`, add the question to the test set |
 | "Not in the documents" for something that is | `harness --retrieval-only` on the question; is the document indexed? | Re-index, or fix chunking (a day-2 problem) |
+| A DOCX indexed before an extraction fix is missing its tables, footnotes or form fields | Compare its passages with the original file | The same file is rejected as already indexed (409) until its entry is gone: `DELETE /documents/{id}`, then upload it again. It gets a new id, and unchanged passages reuse their cached embeddings |
 | 502 "free daily quota is used up" | Provider quota | Switch `CHAT_MODEL` or move to a paid tier |
 | Audit fails with "did not return valid contract fields" | The model's JSON didn't fit the schema | Re-run it once; if it persists, try a stronger `CHAT_MODEL` for that document |
 
