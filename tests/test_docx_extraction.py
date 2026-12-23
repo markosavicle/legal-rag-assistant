@@ -1,11 +1,14 @@
 from datetime import datetime
 
+import pytest
 from docx import Document
 from docx.enum.section import WD_SECTION
 from docx.opc.constants import CONTENT_TYPE as CT
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.packuri import PackURI
 from docx.opc.part import Part
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 
 from app import compliance
 from app.chunking import chunk_document, text_hash
@@ -43,7 +46,7 @@ def test_salary_table_keeps_its_position(tmp_path):
     doc.add_paragraph("Član 5")
     table(doc, [["Stavka", "Iznos"], ["Bruto\nzarada", "180.000"], ["", ""], ["Bonus", ""]])
     doc.add_paragraph("Član 6")
-    assert extract(doc, tmp_path) == "Član 5\nStavka | Iznos\nBruto zarada | 180.000\nBonus\nČlan 6"
+    assert extract(doc, tmp_path) == "Član 5\nStavka | Iznos\nBruto zarada | 180.000\nBonus | \nČlan 6"
 
 
 def test_merged_cells_once_and_equal_values_twice(tmp_path):
@@ -51,7 +54,52 @@ def test_merged_cells_once_and_equal_values_twice(tmp_path):
     t = table(doc, [["", "", ""], ["", "100", "100"], ["", "x", "y"]])
     t.cell(0, 0).merge(t.cell(0, 2)).text = "Zarada"
     t.cell(1, 0).merge(t.cell(2, 0)).text = "Bruto"
-    assert extract(doc, tmp_path) == "Zarada\nBruto | 100 | 100\nx | y"
+    assert extract(doc, tmp_path) == "Zarada\nBruto | 100 | 100\n | x | y"
+
+
+def test_empty_and_spanned_columns_keep_their_place(tmp_path):
+    doc = Document()
+    t = table(doc, [["Stavka", "Bruto", "Neto"], ["Bonus", "", "5000"], ["", "", "7000"]])
+    t.cell(2, 0).merge(t.cell(2, 1)).text = "Ukupno"
+    assert extract(doc, tmp_path) == "Stavka | Bruto | Neto\nBonus |  | 5000\nUkupno |  | 7000"
+
+
+def test_article_heading_in_any_cell_starts_an_article(tmp_path):
+    doc = Document()
+    table(doc, [["1.", "Član 7\nTekst."], ["Član 8", "Drugi tekst."], ["", "Član 9"]])
+    chunks = [c.text for c in chunk_document(extract(doc, tmp_path))]
+    assert chunks == ["1.", "Član 7\nTekst.", "Član 8\nDrugi tekst.", "Član 9"]
+
+
+def test_article_cited_in_a_data_row_does_not_start_an_article(tmp_path):
+    doc = Document()
+    table(doc, [["Topli obrok", "Član 118", "5.000"]])
+    assert extract(doc, tmp_path) == "Topli obrok | Član 118 | 5.000"
+
+
+def control(element, properties=""):
+    """Wrap an element of the document in a content control (w:sdt)."""
+    sdt = parse_xml(f"<w:sdt {nsdecls('w')}><w:sdtPr>{properties}</w:sdtPr><w:sdtContent/></w:sdt>")
+    element.addprevious(sdt)
+    sdt[1].append(element)
+    return sdt
+
+
+def test_content_controls_are_kept_at_every_level(tmp_path):
+    doc = Document()
+    control(control(doc.add_paragraph("Blok")._p))  # nested
+    p = doc.add_paragraph("Zaposleni: ")
+    control(p.add_run("Ana")._r)
+    t = table(doc, [["Bruto", "100"], ["Neto", "70"]])
+    control(t.cell(0, 1)._tc)
+    control(t.rows[1]._tr)
+    toc = '<w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj>'
+    control(doc.add_paragraph("Sadržaj")._p, toc)
+    footer = doc.sections[0].footer
+    control(footer.paragraphs[0]._p)
+    footer.add_paragraph("Poverljivo")
+    control(footer.paragraphs[-1]._p)
+    assert extract(doc, tmp_path) == "Blok\nZaposleni: Ana\nBruto | 100\nNeto | 70\nPoverljivo"
 
 
 def test_nested_table_and_article_inside_a_cell(tmp_path):
@@ -77,19 +125,42 @@ def test_headers_and_footers_once_without_page_numbers(tmp_path):
     assert lines == ["Primer d.o.o.", "Prvi deo", "Drugi deo", "Poverljivo"]
 
 
-def test_footnotes_follow_the_body_without_separators(tmp_path):
+def test_footer_is_not_part_of_the_last_article(tmp_path):
+    doc = Document()
+    for line in ("UGOVOR", "Član 1", "A.", "Član 2", "B."):
+        doc.add_paragraph(line)
+    doc.sections[0].footer.paragraphs[0].text = "Poverljivo"
+    assert extract(doc, tmp_path) == "UGOVOR\nPoverljivo\nČlan 1\nA.\nČlan 2\nB."
+
+
+@pytest.mark.parametrize("line", ["3", "- 3 -", "3/5", "3 | 5", "Strana 3 od 5", "Strana 3 od 5.", "|  | 3"])
+def test_page_number_lines_are_dropped(tmp_path, line):
     doc = Document()
     doc.add_paragraph("Telo")
-    assert extract(doc, tmp_path) == "Telo"  # no footnotes part
-    xml = (
-        '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-        '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:t>SEPARATOR</w:t></w:r></w:p></w:footnote>'
-        '<w:footnote w:id="1"><w:p><w:r><w:t xml:space="preserve"> Neto iznos.</w:t></w:r></w:p></w:footnote>'
-        "</w:footnotes>"
-    )
+    doc.sections[0].footer.paragraphs[0].text = line
+    assert extract(doc, tmp_path) == "Telo"
+
+
+def test_footnotes_stay_with_the_article_that_refers_to_them(tmp_path):
+    doc = Document()
+    paragraphs = [doc.add_paragraph(x) for x in ("Član 1", "Zarada je 100", "Član 2", "B.")]
+    assert extract(doc, tmp_path) == "Član 1\nZarada je 100\nČlan 2\nB."  # no footnotes part
+    notes = "".join(f'<w:footnote w:id="{i}"><w:p><w:r><w:t xml:space="preserve"> {text}</w:t></w:r></w:p></w:footnote>'
+                    for i, text in ((1, "Neto iznos."), (2, "Bez bonusa."), (3, "Izmenjen aneksom.")))
+    xml = (f"<w:footnotes {nsdecls('w')}>"
+           '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:t>SEPARATOR</w:t></w:r></w:p></w:footnote>'
+           f"{notes}</w:footnotes>")
     part = Part(PackURI("/word/footnotes.xml"), CT.WML_FOOTNOTES, xml.encode(), doc.part.package)
     doc.part.relate_to(part, RT.FOOTNOTES)
-    assert extract(doc, tmp_path) == "Telo\nNeto iznos."
+    for paragraph, note_id in ((paragraphs[1], "1"), (paragraphs[1], "2"), (paragraphs[2], "3")):
+        ref = OxmlElement("w:footnoteReference")
+        ref.set(qn("w:id"), note_id)
+        paragraph.add_run()._r.append(ref)
+    paragraphs[1].add_run(" dinara.")
+    assert [c.text for c in chunk_document(extract(doc, tmp_path))] == [
+        "Član 1\nZarada je 100[1][2] dinara.\n[1] Neto iznos.\n[2] Bez bonusa.",
+        "Član 2\n[3] Izmenjen aneksom.\nB.",
+    ]
 
 
 class FakeConn:

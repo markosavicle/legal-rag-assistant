@@ -5,15 +5,14 @@ from pathlib import Path
 
 from docx import Document as DocxDocument
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
-from docx.oxml.ns import qn
-from docx.oxml.parser import parse_xml
+from docx.oxml.ns import nsmap, qn
+from docx.oxml.parser import OxmlElement, parse_xml
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
 from app import llm
-from app.chunking import chunk_document, normalize, text_hash
-from app.chunking import ARTICLE_HEADING
+from app.chunking import ARTICLE_HEADING, chunk_document, normalize, text_hash
 from app.config import settings
 from app.stemmer import stem_text
 from app.text import for_search, script
@@ -26,8 +25,8 @@ class DuplicateDocumentError(Exception):
         super().__init__(f"This file is already indexed as '{filename}' (document {document_id}).")
 
 
-# A header or footer line that is only a page number: "3", "- 3 -", "3/5", "Strana 3 od 5".
-_PAGE_NUMBER = re.compile(r"(?:(?:strana|str\.|страна|стр\.|page)\s*)?[-–—]?\s*\d{0,3}\s*(?:(?:/|od|од|of)\s*\d{0,3})?\s*[-–—]?",
+# A header or footer line that is only a page number: "3", "- 3 -", "3/5", "3 | 5", "Strana 3 od 5.".
+_PAGE_NUMBER = re.compile(r"(?:(?:strana|str\.|страна|стр\.|page)\s*)?[-–—]?\s*\d{0,3}\s*(?:(?:[/|]|od|од|of)\s*\d{0,3})?\s*[-–—]?\.?",
                           re.IGNORECASE)
 
 
@@ -39,19 +38,63 @@ def _block_lines(container) -> list[str]:
             lines.append(block.text)
             continue
         for tr in block._tbl.tr_lst:
-            cells = []
+            cells, skipped = [], tr.grid_before
             # The row's own XML cells, so a merged cell comes once (row.cells repeats it).
             for tc in tr.tc_lst:
                 text = "\n".join(_block_lines(_Cell(tc, block))).strip()
-                # A layout table can hold a whole article: its heading must stay on its own line.
+                # Empty and spanned columns keep their place, so a value stays under its column's header.
+                cells += [""] * skipped
                 cells.append(text if ARTICLE_HEADING.search(text) else " ".join(text.split()))
-            if any(cells):
-                lines.append(" | ".join(c for c in cells if c))
+                skipped = tc.grid_span - 1
+            # A layout table can hold a whole article: its heading must stay on its own line. A bare
+            # "Član 118" after a label ("Topli obrok | Član 118 | 5.000") only cites the article.
+            label = next((c for c in cells if any(map(str.isalpha, c))), "")
+            if any(ARTICLE_HEADING.search(c) and (c is label or "\n" in c) for c in cells):
+                lines.extend(c for c in cells if c)
+            elif any(cells):
+                lines.append(" | ".join(cells))
     return lines
+
+
+def _unwrap_controls(root) -> None:
+    """Replace each content control (w:sdt) with its content: python-docx skips controls at every level."""
+    for sdt in list(root.iter(qn("w:sdt"))):
+        gallery = sdt.find("w:sdtPr/w:docPartObj/w:docPartGallery", nsmap)
+        # A table of contents only repeats the headings.
+        if gallery is None or gallery.get(qn("w:val")) != "Table of Contents":
+            for child in sdt.findall("w:sdtContent/*", nsmap):
+                sdt.addprevious(child)
+        sdt.getparent().remove(sdt)
+
+
+def _inline_footnotes(doc) -> None:
+    """Mark each footnote reference "[n]" and put the note's text right after its paragraph, so it is
+    chunked and cited with the article it belongs to."""
+    try:
+        root = parse_xml(doc.part.part_related_by(RT.FOOTNOTES).blob)
+    except KeyError:  # the file has no footnotes part
+        return
+    _unwrap_controls(root)
+    notes = {
+        note.get(qn("w:id")): " ".join(" ".join(Paragraph(p, None).text for p in note.iter(qn("w:p"))).split())
+        for note in root.iterchildren(qn("w:footnote"))
+    }
+    references = list(doc.element.iter(qn("w:footnoteReference")))
+    for n, ref in reversed(list(enumerate(references, 1))):  # reversed: each note is inserted before the later ones
+        p = next(ref.iterancestors(qn("w:p")))
+        if not ARTICLE_HEADING.search(Paragraph(p, None).text):  # a marked heading would no longer match
+            mark = OxmlElement("w:t")
+            mark.text = f"[{n}]"
+            ref.addnext(mark)
+        note = OxmlElement("w:p")
+        Paragraph(note, None).add_run(f"[{n}] {notes.get(ref.get(qn('w:id')), '')}")
+        p.addnext(note)
 
 
 def _docx_text(path: Path) -> str:
     doc = DocxDocument(path)
+    _unwrap_controls(doc.element)
+    _inline_footnotes(doc)
     headers, footers = {}, {}  # dicts as ordered sets: each distinct text once
     for section in doc.sections:
         first = section.different_first_page_header_footer
@@ -62,20 +105,14 @@ def _docx_text(path: Path) -> str:
             (footers, section.footer, True), (footers, section.even_page_footer, even),
         ):
             if shown and not part.is_linked_to_previous:
-                lines = [x for x in _block_lines(part) if not _PAGE_NUMBER.fullmatch(x.strip())]
+                _unwrap_controls(part._element)
+                lines = [x for x in _block_lines(part) if not _PAGE_NUMBER.fullmatch(x.strip().strip("| "))]
                 if lines:
                     found["\n".join(lines)] = None
-    footnotes = []
-    try:
-        root = parse_xml(doc.part.part_related_by(RT.FOOTNOTES).blob)
-    except KeyError:  # the file has no footnotes part
-        pass
-    else:
-        for note in root.iterchildren(qn("w:footnote")):
-            if note.get(qn("w:type"), "normal") == "normal":  # not a separator entry
-                texts = (Paragraph(p, None).text.strip() for p in note.iter(qn("w:p")))
-                footnotes.extend(t for t in texts if t)
-    return "\n".join([*headers, *_block_lines(doc), *footers, *footnotes])
+    body = _block_lines(doc)
+    # Footers go before the first article: at the end they would be cited as part of the last one.
+    first = next((i for i, x in enumerate(body) if ARTICLE_HEADING.search(x)), len(body))
+    return "\n".join([*headers, *body[:first], *footers, *body[first:]])
 
 
 def extract_pages(path: Path) -> list[tuple[int | None, str]]:
