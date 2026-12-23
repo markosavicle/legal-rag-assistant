@@ -12,7 +12,7 @@ from app import db, llm
 from app.chunking import chunk_document
 from app.config import settings
 from app.ingest import ingest_file
-from app.search import MODES, search
+from app.search import MODES, article_lookup, article_numbers, full_text_search, search
 from app.stemmer import stem_text
 from app.text import for_search
 from scripts.evaluate import comparable
@@ -25,12 +25,9 @@ K = 5
 
 KNOWN_GAPS = {
     "rg-18": "the 'čl. N' abbreviation is not recognised as an article reference",
-    "rg-19": "only the first of several article numbers is looked up",
     "rg-20": "only the first of several article numbers is looked up",
 }
 SCORED = [c for c in CASES if c.get("expected") and c["id"] not in KNOWN_GAPS]
-# Measured 1.0; keyword drops to 0.94 in the full suite, where tied ts_rank scores come back in another order.
-MIN_RECALL = {"vector": 0.95, "keyword": 0.89, "hybrid": 0.94}
 
 
 def test_cases_are_valid():
@@ -89,23 +86,43 @@ def test_mean_recall(indexed, mode):
     scores = {c["id"]: score(indexed, c, mode) for c in SCORED}
     recall = sum(s["recall"] for s in scores.values()) / len(scores)
     mrr = sum(s["rr"] for s in scores.values()) / len(scores)
-    missed = [id_ for id_, s in scores.items() if not s["hit"]]
+    missed = [id_ for id_, s in scores.items() if s["recall"] < 1]
     summary = f"{mode}: recall@{K}={recall:.3f} mrr={mrr:.3f} missed={missed}"
     print(summary)
-    assert recall >= MIN_RECALL[mode], summary
+    assert not missed, summary
 
 
+# Hybrid is left out: rank fusion may put a similar passage above the article the question names.
 @pytest.mark.parametrize("mode", ("vector", "keyword"))
-@pytest.mark.parametrize("case", [c for c in SCORED if "član" in for_search(c["question"]).lower()
-                                  and any(ch.isdigit() for ch in c["question"])], ids=lambda c: c["id"])
+@pytest.mark.parametrize("case", [c for c in SCORED if article_numbers(c["question"])], ids=lambda c: c["id"])
 def test_article_lookup(indexed, case, mode):
-    scores = score(indexed, case, mode)
-    assert scores["hit"], f"{case['question']} ({mode}): ranks={scores['ranks']}"
+    ranks = score(indexed, case, mode)["ranks"]
+    # A hit in the top k is not enough: similarity alone finds these articles too, only lower.
+    assert ranks[0] == 1, f"{case['question']} ({mode}): ranks={ranks}"
+
+
+@pytest.mark.parametrize("number, phrase", [(1, "teritoriji Dubrave"), (2, "16 godina"), (3, "pisanom obliku")])
+def test_article_lookup_skips_transitional_articles(indexed, number, phrase):
+    conn, ids = indexed
+    hits = article_lookup(conn, f"Šta propisuje član {number}?", K, [ids["zakon_primer.txt"]])
+    assert len(hits) == 1 and phrase in hits[0].content
+
+
+def test_tied_keyword_scores_are_ordered_by_id(database):
+    with db.connect() as conn, conn.transaction(force_rollback=True):
+        document_id = conn.execute(
+            "INSERT INTO documents (filename, file_hash) VALUES ('ties.txt', 'ties') RETURNING id").fetchone()[0]
+        embedding = fake_embed_texts(conn, ["porez"])[0][0]
+        for chunk_id in (1_000_003, 1_000_001, 1_000_002):
+            conn.execute("INSERT INTO chunks (id, document_id, chunk_index, content, search_text, stems, embedding) "
+                         "VALUES (%s, %s, 0, 'porez', 'porez', 'porez', %s)", (chunk_id, document_id, embedding))
+        hits = full_text_search(conn, "porez", K, [document_id])
+    assert [h.chunk_id for h in hits] == [1_000_001, 1_000_002, 1_000_003]
 
 
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("case", [
-    pytest.param(c, id=c["id"], marks=pytest.mark.xfail(strict=False, reason=KNOWN_GAPS[c["id"]]))
+    pytest.param(c, id=c["id"], marks=pytest.mark.xfail(strict=True, reason=KNOWN_GAPS[c["id"]]))
     for c in CASES if c["id"] in KNOWN_GAPS
 ])
 def test_known_gap(indexed, case, mode):

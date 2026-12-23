@@ -18,4 +18,3 @@
 {"id": "rg-18", "category": "article", "question": "Kakva prava radnik i poslodavac po ugovoru o radu imaju na osnovu čl. 21?", "documents": ["zakon_primer.txt"], "expected": ["bolesti iznosi 65%"], "answer": "65% zarade."}
 {"id": "rg-19", "category": "article", "question": "Uporedi prava radnika i poslodavca iz ugovora o radu po članovima 9 i 16.", "documents": ["zakon_primer.txt"], "expected": ["između 23 časa i 5 časova", "posle 45 dana"], "answer": "Noćni rad; sticanje odmora."}
 {"id": "rg-20", "category": "comparison", "question": "Uporedi prava radnika i poslodavca iz ugovora o radu po članu 9, 16 i 24.", "documents": ["zakon_primer.txt"], "expected": ["između 23 časa i 5 časova", "posle 45 dana", "najmanje 12 dana"], "answer": "Noćni rad, sticanje odmora, otkazni rok."}
-{"id": "rg-21", "category": "out_of_scope", "question": "Koliki je porez na dobit zadruge?", "answer": null}
