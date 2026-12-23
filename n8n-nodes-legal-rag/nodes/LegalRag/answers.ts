@@ -17,6 +17,7 @@ export interface AskResponse {
 	usage: Record<string, number>;
 	latency_ms: number;
 	retrieval_ms?: number;
+	rerank_ms?: number;
 	generation_ms?: number;
 }
 

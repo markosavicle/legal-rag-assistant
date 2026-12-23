@@ -20,6 +20,8 @@ MAX_RETRIES = 6
 # Per-minute quotas need a longer wait than the client's backoff covers.
 RATE_LIMIT_WAIT_SECONDS = 30
 RATE_LIMIT_ATTEMPTS = 4
+# How long a chat call that must not wait (chat(wait=False)) may take before the caller goes on without it.
+NO_WAIT_TIMEOUT_SECONDS = 30
 
 
 class RateLimiter:
@@ -32,20 +34,28 @@ class RateLimiter:
         self.sent: deque[tuple[float, int]] = deque()
         self.lock = threading.Lock()
 
-    def acquire(self, count: int) -> None:
+    def acquire(self, count: int, wait: bool = True) -> None:
+        """Take `count` slots, sleeping until they free up, or raise TimeoutError when `wait` is False."""
         if not self.per_minute:
             return
         if count > self.per_minute:
             raise ValueError(f"Cannot send {count} texts at once with a limit of {self.per_minute} per minute")
-        with self.lock:
+        # A waiting caller sleeps with the lock held, so a lock that stays held also means a full window.
+        if not self.lock.acquire(timeout=-1 if wait else 1):
+            raise TimeoutError(f"The quota of {self.per_minute} per minute is used up")
+        try:
             while True:
                 now = self.clock()
                 while self.sent and now - self.sent[0][0] >= 60:
                     self.sent.popleft()
                 if sum(c for _, c in self.sent) + count <= self.per_minute:
                     break
+                if not wait:
+                    raise TimeoutError(f"The quota of {self.per_minute} per minute is used up")
                 self.sleep(60 - (now - self.sent[0][0]) + 0.5)
             self.sent.append((self.clock(), count))
+        finally:
+            self.lock.release()
 
 
 embedding_limiter = RateLimiter(settings.embedding_rpm)
@@ -136,15 +146,15 @@ def is_daily_quota(error: Exception) -> bool:
     return "PerDay" in str(error)
 
 
-def _within_quota(limiter: RateLimiter, count: int, what: str, call):
-    """Pace a provider call through `limiter`, and wait out per-minute quota errors."""
+def _within_quota(limiter: RateLimiter, count: int, what: str, call, wait: bool = True):
+    """Pace a provider call through `limiter`, and wait out per-minute quota errors (unless `wait` is False)."""
     for attempt in range(1, RATE_LIMIT_ATTEMPTS + 1):
-        limiter.acquire(count)
+        limiter.acquire(count, wait)
         try:
             return call()
         except RateLimitError as e:
             # A daily quota resets hours later, so waiting and retrying is pointless.
-            if attempt == RATE_LIMIT_ATTEMPTS or is_daily_quota(e):
+            if not wait or attempt == RATE_LIMIT_ATTEMPTS or is_daily_quota(e):
                 raise
             log.warning("%s quota reached, waiting %ss (attempt %d)", what, RATE_LIMIT_WAIT_SECONDS, attempt)
             time.sleep(RATE_LIMIT_WAIT_SECONDS)
@@ -156,12 +166,16 @@ def embed_query(conn, text: str) -> np.ndarray:
     return vectors[0]
 
 
-def chat(messages: list[dict], model: str | None = None, **options) -> tuple[str, dict]:
-    """`options` go to the API as they are, e.g. response_format={"type": "json_object"}."""
+def chat(messages: list[dict], model: str | None = None, wait: bool = True, **options) -> tuple[str, dict]:
+    """`options` go to the API as they are, e.g. response_format={"type": "json_object"}.
+
+    wait=False is for calls the caller can do without: no quota waits, no retries and a short timeout."""
+    client = get_client() if wait else get_client().with_options(max_retries=0, timeout=NO_WAIT_TIMEOUT_SECONDS)
     response = _within_quota(
         chat_limiter, 1, "Chat",
-        lambda: get_client().chat.completions.create(
+        lambda: client.chat.completions.create(
             model=model or settings.chat_model, messages=messages, temperature=0, **options),
+        wait,
     )
     usage = {
         "prompt_tokens": _tokens(response.usage, "prompt_tokens"),
