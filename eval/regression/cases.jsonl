@@ -1,0 +1,21 @@
+{"id": "rg-01", "category": "factual", "question": "Koliko najmanje traje godišnji odmor po zakonu?", "documents": ["zakon_primer.txt"], "expected": ["najmanje 22 radna dana"], "answer": "22 radna dana."}
+{"id": "rg-02", "category": "factual", "question": "Na koliko dana odmora godišnje radnik ima pravo u najmanjem obimu?", "expected": ["najmanje 22 radna dana"], "answer": "22 radna dana."}
+{"id": "rg-03", "category": "factual", "question": "Koliki je nedeljni fond časova za puno radno vreme?", "documents": ["zakon_primer.txt"], "expected": ["38 časova nedeljno"], "answer": "38 časova."}
+{"id": "rg-04", "category": "factual", "question": "Do koliko meseci sme da se proba radnik na probnom radu?", "documents": ["zakon_primer.txt"], "expected": ["najduže četiri meseca"], "answer": "Četiri meseca."}
+{"id": "rg-05", "category": "factual", "question": "Kolikom pauzom raspolažu radnici sa smenom dužom od šest časova?", "documents": ["zakon_primer.txt"], "expected": ["pauzu od najmanje 35 minuta"], "answer": "35 minuta."}
+{"id": "rg-06", "category": "factual", "question": "Kolika je naknada za bolovanje usled povrede na radu?", "expected": ["iznosi 100% prosečne zarade"], "answer": "100%."}
+{"id": "rg-07", "category": "factual", "question": "Koliki je otkazni rok kada poslodavac daje otkaz zbog rezultata rada?", "documents": ["zakon_primer.txt"], "expected": ["najmanje 12 dana"], "answer": "12 dana."}
+{"id": "rg-08", "category": "factual", "question": "Za koliko se uvećavaju zarade za rad na državne praznike?", "expected": ["za 115% od osnovice"], "answer": "115%."}
+{"id": "rg-09", "category": "cyrillic", "question": "Колико најдуже траје прековремени рад недељно?", "documents": ["zakon_primer.txt"], "expected": ["duže od devet časova nedeljno"], "answer": "Девет часова."}
+{"id": "rg-10", "category": "cyrillic", "question": "Колика је отпремнина по навршеној години рада?", "expected": ["četvrtine zarade"], "answer": "Четвртина зараде."}
+{"id": "rg-11", "category": "cyrillic", "question": "Kada direktor donosi plan korišćenja godišnjih odmora?", "expected": ["do kraja aprila"], "answer": "Do kraja aprila."}
+{"id": "rg-12", "category": "cyrillic", "question": "Koliko dana nedeljno je dozvoljen rad od kuce?", "documents": ["pravilnik_primer.txt"], "expected": ["najviše dva dana u nedelji"], "answer": "Dva dana."}
+{"id": "rg-13", "category": "article", "question": "Šta propisuje član 18?", "documents": ["zakon_primer.txt"], "expected": ["najduže 60 dana godišnje"], "answer": "Neplaćeno odsustvo do 60 dana."}
+{"id": "rg-14", "category": "article", "question": "Šta je uređeno članom 2?", "documents": ["zakon_primer.txt"], "expected": ["najmanje 16 godina života"], "answer": "Najmanje 16 godina."}
+{"id": "rg-15", "category": "article", "question": "Шта прописује члан 25?", "documents": ["zakon_primer.txt"], "expected": ["četvrtine zarade"], "answer": "Отпремнина."}
+{"id": "rg-16", "category": "contract", "question": "Šta kaže član 6 ugovora?", "documents": ["ugovor_primer.txt"], "expected": ["godišnji odmor od 26 radnih dana"], "answer": "26 radnih dana."}
+{"id": "rg-17", "category": "contract", "question": "Koliko traje probni rad po ugovoru o radu?", "documents": ["ugovor_primer.txt"], "expected": ["probni rad u trajanju od dva meseca"], "answer": "Dva meseca."}
+{"id": "rg-18", "category": "article", "question": "Kakva prava radnik i poslodavac po ugovoru o radu imaju na osnovu čl. 21?", "documents": ["zakon_primer.txt"], "expected": ["bolesti iznosi 65%"], "answer": "65% zarade."}
+{"id": "rg-19", "category": "article", "question": "Uporedi prava radnika i poslodavca iz ugovora o radu po članovima 9 i 16.", "documents": ["zakon_primer.txt"], "expected": ["između 23 časa i 5 časova", "posle 45 dana"], "answer": "Noćni rad; sticanje odmora."}
+{"id": "rg-20", "category": "comparison", "question": "Uporedi prava radnika i poslodavca iz ugovora o radu po članu 9, 16 i 24.", "documents": ["zakon_primer.txt"], "expected": ["između 23 časa i 5 časova", "posle 45 dana", "najmanje 12 dana"], "answer": "Noćni rad, sticanje odmora, otkazni rok."}
+{"id": "rg-21", "category": "out_of_scope", "question": "Koliki je porez na dobit zadruge?", "answer": null}
