@@ -11,7 +11,8 @@ Reports Hit@k (did any of the top k chunks contain the answer?) and MRR
 
 Usage: python -m scripts.evaluate eval/questions.jsonl --k 5 [--rerank]
 
---rerank adds a row per mode with LLM reranking (app/rerank.py), at one chat call per question and mode.
+--rerank adds a row per mode with LLM reranking of 20 passages (app/rerank.py), whatever RERANK says,
+at one chat call per question and mode.
 """
 import argparse
 import json
@@ -21,9 +22,8 @@ from pathlib import Path
 import openai
 
 from app import db
-from app.config import settings
 from app.llm import embed_query
-from app.rerank import rerank_or_raise
+from app.rerank import CANDIDATES, rerank_or_raise
 from app.search import MODES, search
 from app.text import for_search
 
@@ -76,14 +76,14 @@ def main() -> None:
         rows = [(mode, False) for mode in MODES] + [(mode, True) for mode in MODES if args.rerank]
         for mode, reranked in rows:
             label = f"{mode}+rr" if reranked else mode
-            fetch = max(args.k, settings.rerank_candidates or 30) if reranked else args.k
+            fetch = max(args.k, CANDIDATES) if reranked else args.k
             hits_at_k, reciprocal_ranks = 0, 0.0
             started = time.perf_counter()
             try:
                 for case, emb in zip(cases, embeddings):
                     hits = search(conn, case["question"], emb, fetch, mode, documents)
                     if reranked:
-                        hits, _ = rerank_or_raise(case["question"], hits, args.k)
+                        hits, _ = rerank_or_raise(conn, case["question"], hits, args.k, documents)
                     rank = first_relevant_rank(hits, case["expected"])
                     if rank:
                         hits_at_k += 1
