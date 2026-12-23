@@ -8,6 +8,8 @@ from app.text import for_search
 RRF_K = 60
 # Each retriever fetches more candidates than we return, so fusion has something to work with.
 CANDIDATE_MULTIPLIER = 4
+# pgvector's default and maximum hnsw.ef_search. An index scan returns at most ef_search rows.
+EF_SEARCH_DEFAULT, EF_SEARCH_MAX = 40, 1000
 
 MODES = ("vector", "keyword", "hybrid")
 
@@ -31,6 +33,8 @@ def _in_scope(documents: list[int] | None) -> str:
 
 
 def vector_search(conn, query_embedding, k: int, documents: list[int] | None = None) -> list[Hit]:
+    ef_search = min(max(k, EF_SEARCH_DEFAULT), EF_SEARCH_MAX)
+    conn.execute("SELECT set_config('hnsw.ef_search', %s, false)", (str(ef_search),))
     rows = conn.execute(
         _SELECT.format(score="1 - (c.embedding <=> %(q)s)")
         + f" WHERE {_in_scope(documents)} ORDER BY c.embedding <=> %(q)s LIMIT %(k)s",
@@ -104,6 +108,13 @@ def first_occurrences(hits: list[Hit]) -> list[Hit]:
             last_index[key] = hit.chunk_index
             kept.append(hit)
     return kept
+
+
+def named_article_ids(query: str, hits: list[Hit]) -> set[int]:
+    """Chunk ids, among `hits`, of the articles a question names: what article_lookup() found."""
+    numbers = article_numbers(query)
+    named = [h for h in hits if (m := _HEADING.match(for_search(h.content).lower())) and m.group(1) in numbers]
+    return {h.chunk_id for h in first_occurrences(sorted(named, key=lambda h: (h.filename, h.chunk_index)))}
 
 
 def full_text_search(conn, query: str, k: int, documents: list[int] | None = None) -> list[Hit]:

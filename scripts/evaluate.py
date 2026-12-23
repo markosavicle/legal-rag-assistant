@@ -83,7 +83,7 @@ def main() -> None:
                 for case, emb in zip(cases, embeddings):
                     hits = search(conn, case["question"], emb, fetch, mode, documents)
                     if reranked:
-                        hits = rerank_or_raise(case["question"], hits, args.k)
+                        hits, _ = rerank_or_raise(case["question"], hits, args.k)
                     rank = first_relevant_rank(hits, case["expected"])
                     if rank:
                         hits_at_k += 1

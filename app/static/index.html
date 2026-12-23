@@ -339,7 +339,7 @@ async function ask() {
     turn.innerHTML = `
       <div class="q">${escapeHtml(question)}</div>
       <div class="a">${renderAnswer(result.answer, turnId)}</div>
-      <div class="stats">${modeLabel} search${scopeLabel} · ${result.sources.length} sources · search ${(result.retrieval_ms / 1000).toFixed(1)} s + answer ${(result.generation_ms / 1000).toFixed(1)} s${tokens ? ` · ${tokens} tokens` : ""}</div>
+      <div class="stats">${modeLabel} search${scopeLabel} · ${result.sources.length} sources · search ${(result.retrieval_ms / 1000).toFixed(1)} s${result.rerank_ms ? ` + rerank ${(result.rerank_ms / 1000).toFixed(1)} s` : ""} + answer ${(result.generation_ms / 1000).toFixed(1)} s${tokens ? ` · ${tokens} tokens` : ""}</div>
       ${result.sources.length ? `<details><summary>Show the ${result.sources.length} source passages</summary><div class="sources">${renderSources(result.sources, turnId, askedMode)}</div></details>` : ""}`;
     $("#question").value = "";
   } catch (error) {
