@@ -1,7 +1,7 @@
 import re
 import time
 
-from app import llm
+from app import llm, rerank
 from app.search import Hit, search
 from app.text import to_latin
 
@@ -137,7 +137,10 @@ def build_messages(question: str, hits: list[Hit]) -> list[dict]:
 def answer(conn, question: str, k: int, mode: str = "vector", documents: list[int] | None = None) -> dict:
     started = time.perf_counter()
     query_embedding = llm.embed_query(conn, question) if mode != "keyword" else None
-    hits = search(conn, question, query_embedding, k, mode, documents)
+    candidates = rerank.settings.rerank_candidates
+    hits = search(conn, question, query_embedding, max(k, candidates), mode, documents)
+    if candidates > 0:
+        hits = rerank.rerank(question, hits, k)
     retrieved = time.perf_counter()
 
     if not hits:
