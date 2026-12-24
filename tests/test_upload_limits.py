@@ -1,11 +1,15 @@
 import asyncio
 import io
 import json
+import time
+import weakref
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from docx import Document
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import ingest, main
@@ -72,9 +76,14 @@ def test_oversized_chunked_body_is_stopped_early(client):
     assert post("/documents", headers, chunks) == (413, {"detail": main.UPLOAD_TOO_LARGE}, 4)
 
 
-def test_other_routes_have_no_limit(client, monkeypatch):
-    monkeypatch.setattr(main.rag, "answer", lambda *args: {"answered": True})
-    assert client.post("/ask", json={"question": "x" * (LIMIT + OVERHEAD + 1)}).json() == {"answered": True}
+@pytest.mark.parametrize("path", ["/legal/documents", "/ask"])
+def test_limit_does_not_depend_on_the_path(client, monkeypatch, path):
+    outer = FastAPI()
+    outer.mount("/legal", main.app)
+    monkeypatch.setattr(main, "app", outer if path.startswith("/legal") else main.app)
+    chunks = [b"x" * 500] * 10
+    headers = [(b"content-type", b"application/x-www-form-urlencoded" if "documents" in path else b"application/json")]
+    assert post(path, headers, chunks) == (413, {"detail": main.UPLOAD_TOO_LARGE}, 4)
 
 
 def docx_bytes():
@@ -118,6 +127,75 @@ def test_bad_docx_is_422(client, monkeypatch, content, expanded_limit, message):
     response = upload(client, content, "a.docx")
     assert response.status_code == 422
     assert message in response.json()["detail"]
+
+
+XML = "<a>" + "<b/>" * 100 + "</a>"
+
+
+@pytest.mark.parametrize("name, content, counted", [
+    ("word/document.xml", XML.encode(), True),
+    ("word/media/image1.png", XML.encode(), True),  # [Content_Types].xml can declare this name to be XML
+    ("word/document.xml", b"\xef\xbb\xbf \n" + XML.encode(), True),
+    ("word/document.xml", XML.encode("utf-16"), True),
+    ("word/document.xml", XML.encode("utf-16-be"), True),
+    ("word/document.xml", ("<?xml version='1.0'?>" + XML).encode("cp037"), True),
+    ("word/media/image1.png", b"\x89PNG\r\n\x1a\n" + b"0" * 5000, False),
+], ids=["utf-8", "xml-named-png", "bom", "utf-16", "utf-16-no-bom", "ebcdic", "image"])
+def test_docx_xml_has_its_own_limit(tmp_path, monkeypatch, name, content, counted):
+    path = tmp_path / "a.docx"
+    path.write_bytes(docx_bytes())
+    with ZipFile(path) as package:
+        base = sum(entry.file_size for entry in package.infolist() if not entry.filename.endswith(".jpeg"))
+    with ZipFile(path, "a", ZIP_DEFLATED) as package:
+        package.writestr(name.replace("document", "extra"), content)
+    xml_size = base + (len(content) if counted else 0)
+    monkeypatch.setattr(ingest, "MAX_DOCX_XML_BYTES", xml_size)
+    ingest.extract_pages(path)
+    monkeypatch.setattr(ingest, "MAX_DOCX_XML_BYTES", xml_size - 1)
+    with pytest.raises(ValueError, match="MB of XML"):
+        ingest.extract_pages(path)
+
+
+def test_small_docx_with_huge_xml_is_422(client, monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 10**6)
+    monkeypatch.setattr(main, "ingest_file", ingest.ingest_file)
+    buffer = io.BytesIO()
+    with ZipFile(buffer, "w", ZIP_DEFLATED) as package:
+        package.writestr("word/document.xml", b"<a>" + b"<w:p/>" * (4 * 1024 * 1024))  # 24 MB
+    response = upload(client, buffer.getvalue(), "a.docx")
+    assert response.status_code == 422
+    assert "more than 20 MB of XML" in response.json()["detail"]
+
+
+def test_docx_files_are_parsed_one_at_a_time(tmp_path, monkeypatch):
+    active, seen = [], []
+
+    def slow_parse(path):
+        active.append(path)
+        seen.append(len(active))
+        time.sleep(0.02)
+        active.pop()
+        return ""
+
+    monkeypatch.setattr(ingest, "_docx_text", slow_parse)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(ingest.extract_pages, [tmp_path / "a.docx"] * 4))
+    assert seen == [1] * 4
+
+
+def test_parsed_docx_is_freed_before_the_next(tmp_path, monkeypatch):
+    path = tmp_path / "a.docx"
+    path.write_bytes(docx_bytes())
+    opened, open_docx = [], ingest._open_docx
+
+    def tracked(path):
+        doc = open_docx(path)
+        opened.append(weakref.ref(doc.part))
+        return doc
+
+    monkeypatch.setattr(ingest, "_open_docx", tracked)
+    ingest.extract_pages(path)
+    assert opened[0]() is None
 
 
 def test_max_upload_mb_setting(monkeypatch):

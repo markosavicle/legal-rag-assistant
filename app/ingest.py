@@ -1,3 +1,4 @@
+import gc
 import hashlib
 import io
 import logging
@@ -5,6 +6,7 @@ import re
 import zlib
 from bisect import bisect_right
 from pathlib import Path
+from threading import Lock
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
 from docx import Document as DocxDocument
@@ -26,6 +28,10 @@ SUPPORTED = {".pdf", ".docx", ".txt", ".md"}
 log = logging.getLogger("uvicorn.error")
 # A DOCX is a zip: a small upload can unpack to gigabytes.
 MAX_DOCX_EXPANDED_BYTES = 200 * 1024 * 1024
+# Parsed XML takes about 25 times its size in memory, so it gets a much lower limit than images.
+MAX_DOCX_XML_BYTES = 20 * 1024 * 1024
+# One DOCX in memory at a time, however many uploads arrive together.
+_docx_lock = Lock()
 
 
 class DuplicateDocumentError(Exception):
@@ -106,25 +112,32 @@ def _open_docx(path: Path):
         with ZipFile(data) as package:
             if sum(entry.file_size for entry in package.infolist()) > MAX_DOCX_EXPANDED_BYTES:
                 raise ValueError(f"the DOCX unpacks to more than {MAX_DOCX_EXPANDED_BYTES // (1024 * 1024)} MB")
-            for entry in package.infolist():
-                _check_declared_size(package, entry)
+            if sum(_checked_xml_size(package, entry) for entry in package.infolist()) > MAX_DOCX_XML_BYTES:
+                raise ValueError(f"the DOCX holds more than {MAX_DOCX_XML_BYTES // (1024 * 1024)} MB of XML")
         return DocxDocument(data)
     # RuntimeError: an encrypted entry or an unknown compression.
     except (BadZipFile, zlib.error, EOFError, KeyError, RuntimeError, XMLSyntaxError) as e:
         raise ValueError("the DOCX is corrupt or incomplete") from e
 
 
-def _check_declared_size(package: ZipFile, entry: ZipInfo) -> None:
-    """The zip directory can lie, and zipfile unpacks a whole entry before cutting it to the declared size."""
+def _checked_xml_size(package: ZipFile, entry: ZipInfo) -> int:
+    """Return the entry's unpacked size if it is XML, else 0, after checking that it is no larger than declared:
+    the zip directory can lie, and zipfile unpacks a whole entry before cutting it to the declared size."""
     if entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED):  # the only ones DOCX allows; others unpack unbounded
         raise BadZipFile("unexpected compression")
     declared, entry.file_size = entry.file_size, MAX_DOCX_EXPANDED_BYTES + 1  # lets the read go past the declared size
-    actual = 0
+    actual, is_xml = 0, False
     with package.open(entry) as part:
         while block := part.read(1024 * 1024):
+            if not actual:
+                # By content, not name: [Content_Types].xml can declare any file name to be XML.
+                # Skips byte order marks, UTF-16/32 padding and blanks; the second prefix is "<?xm" in EBCDIC.
+                start = block.lstrip(b"\xef\xbb\xbf\xff\xfe\0 \t\r\n")
+                is_xml = not start or start.startswith((b"<", b"\x4c\x6f\xa7\x94"))
             actual += len(block)
             if actual > declared:
                 raise BadZipFile("an entry is larger than declared")
+    return actual if is_xml else 0
 
 
 def _docx_text(path: Path) -> str:
@@ -158,7 +171,11 @@ def extract_pages(path: Path) -> list[tuple[int | None, str]]:
         reader = PdfReader(path)
         return [(i + 1, page.extract_text() or "") for i, page in enumerate(reader.pages)]
     if suffix == ".docx":
-        return [(None, _docx_text(path))]
+        with _docx_lock:
+            try:
+                return [(None, _docx_text(path))]
+            finally:
+                gc.collect()  # python-docx objects refer to each other, so the document would outlive the lock
     if suffix in (".txt", ".md"):
         return [(None, path.read_text(encoding="utf-8"))]
     raise ValueError(f"Unsupported file type: {suffix}")

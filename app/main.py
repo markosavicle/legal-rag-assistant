@@ -47,13 +47,16 @@ def require_api_key(request: Request, x_api_key: str | None = Header(None)) -> N
 
 
 class UploadLimitMiddleware:
-    """Stop an oversized POST /documents while it arrives: FastAPI stores the whole body before the endpoint runs."""
+    """Stop an oversized body while it arrives: FastAPI stores the whole body before the endpoint runs.
+
+    Applies to every route: matching the upload path would miss a root_path prefix or a second upload route.
+    """
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != "/documents":
+        if scope["type"] != "http":
             return await self.app(scope, receive, send)
         limit = MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES
         length = dict(scope["headers"]).get(b"content-length", b"")

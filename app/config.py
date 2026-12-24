@@ -48,7 +48,7 @@ class Settings:
     # Passages retrieved for the model to choose from. 0 used to mean off; now it means the default.
     rerank_candidates: int = field(default_factory=lambda: int(_env("RERANK_CANDIDATES", "0")) or 30)
 
-    # Largest file POST /documents accepts, in MB.
+    # Largest file POST /documents accepts, in MB; it also caps the body of every other request.
     max_upload_mb: int = field(default_factory=lambda: _positive_int("MAX_UPLOAD_MB", "25"))
 
     # When set, every API call must send it in the X-API-Key header (the web page asks for it once).
