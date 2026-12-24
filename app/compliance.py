@@ -163,7 +163,8 @@ def audit(conn, document_id: int) -> dict | None:
     filename, created_at = row
     chunks = conn.execute("SELECT page, content FROM chunks WHERE document_id = %s ORDER BY chunk_index",
                           (document_id,)).fetchall()
-    fields, usage = extract(rebuild_text(chunks)[0])
+    text = rebuild_text(chunks)[0]
+    fields, usage = extract(text)
     violations = check(fields.document_type, fields.model_dump(), created_at.date())
     return {
         "document_id": document_id,
@@ -171,5 +172,6 @@ def audit(conn, document_id: int) -> dict | None:
         "extracted": fields.model_dump(mode="json"),
         "violations": [asdict(v) for v in violations],
         "has_violations": bool(violations),
+        "truncated": len(text) > MAX_CHARS,  # a "missing field" may be in the part the model never saw
         "usage": usage,
     }

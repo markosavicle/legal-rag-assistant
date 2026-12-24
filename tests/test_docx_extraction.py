@@ -11,7 +11,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 
 from app import compliance
-from app.chunking import chunk_document, text_hash
+from app.chunking import Chunk, chunk_document, text_hash
 from app.ingest import extract_pages, join_pages
 
 
@@ -178,11 +178,7 @@ class FakeConn:
         return [(None, c.text) for c in self.chunks]
 
 
-def test_audit_sends_each_sentence_once(monkeypatch):
-    sentences = [f"Rečenica broj {i} opisuje obavezu zaposlenog." for i in range(60)]
-    text = "Uvod.\n\nČlan 1\n" + " ".join(sentences[:30]) + "\n\nČlan 2\n" + " ".join(sentences[30:])
-    chunks = chunk_document(text)
-    assert any("(nastavak)" in c.text for c in chunks)
+def audit_prompt(monkeypatch, chunks) -> tuple[dict, str]:
     prompts = []
 
     def chat(messages, **kwargs):
@@ -190,6 +186,20 @@ def test_audit_sends_each_sentence_once(monkeypatch):
         return '{"document_type": "other"}', {}
 
     monkeypatch.setattr(compliance.llm, "chat", chat)
-    compliance.audit(FakeConn(chunks), 1)
-    assert [prompts[0].count(s) for s in sentences] == [1] * len(sentences)
-    assert "(nastavak)" not in prompts[0]
+    return compliance.audit(FakeConn(chunks), 1), prompts[0]
+
+
+def test_audit_sends_each_sentence_once(monkeypatch):
+    sentences = [f"Rečenica broj {i} opisuje obavezu zaposlenog." for i in range(60)]
+    text = "Uvod.\n\nČlan 1\n" + " ".join(sentences[:30]) + "\n\nČlan 2\n" + " ".join(sentences[30:])
+    chunks = chunk_document(text)
+    assert any("(nastavak)" in c.text for c in chunks)
+    _, prompt = audit_prompt(monkeypatch, chunks)
+    assert [prompt.count(s) for s in sentences] == [1] * len(sentences)
+    assert "(nastavak)" not in prompt
+
+
+@pytest.mark.parametrize("extra, truncated", [(0, False), (1, True)])
+def test_audit_says_when_the_text_was_cut(monkeypatch, extra, truncated):
+    result, prompt = audit_prompt(monkeypatch, [Chunk(0, "a" * (compliance.MAX_CHARS + extra))])
+    assert result["truncated"] is truncated and len(prompt) == compliance.MAX_CHARS

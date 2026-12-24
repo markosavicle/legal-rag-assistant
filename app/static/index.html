@@ -251,6 +251,9 @@ async function uploadFiles(files) {
       const result = await api("/documents", { method: "POST", body: form });
       status.className = "st-ok";
       status.textContent = `${result.chunks} chunks · ${result.embeddings_cached} cached`;
+      if (result.pages_without_text.length) {
+        item.insertAdjacentHTML("afterend", `<li class="st-err">Not searchable, no text found (scanned?): page ${result.pages_without_text.join(", ")}</li>`);
+      }
     } catch (error) {
       status.className = "st-err";
       status.textContent = "Failed";
