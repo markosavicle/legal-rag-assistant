@@ -145,9 +145,12 @@ function escapeHtml(text) {
 function storedKey() { try { return localStorage.getItem("apiKey") || ""; } catch { return ""; } }
 
 async function api(path, options = {}, retried = false) {
-  const headers = { ...(options.headers || {}), ...(storedKey() ? { "X-API-Key": storedKey() } : {}) };
+  const sent = storedKey();
+  const headers = { ...(options.headers || {}), ...(sent ? { "X-API-Key": sent } : {}) };
   const response = await fetch(path, { ...options, headers });
   if (response.status === 401 && !retried) {
+    // Page load sends several requests at once: if another one has asked already, use its key.
+    if (storedKey() !== sent) return api(path, options, true);
     const key = prompt("This server needs an API key:");
     if (key) {
       try { localStorage.setItem("apiKey", key.trim()); } catch {}
