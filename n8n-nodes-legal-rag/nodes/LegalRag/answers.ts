@@ -64,6 +64,7 @@ export interface AuditResponse {
 	extracted: Record<string, unknown>;
 	violations: Array<Record<string, unknown>>;
 	has_violations: boolean;
+	truncated?: boolean; // missing from older APIs
 }
 
 /** Audit result with the verdict first, so an IF node can branch on has_violations directly. */
@@ -73,6 +74,7 @@ export function shapeAudit(audit: AuditResponse) {
 		filename: audit.filename,
 		has_violations: audit.has_violations,
 		violations_count: audit.violations.length,
+		truncated: audit.truncated,
 		violations: audit.violations,
 		extracted: audit.extracted,
 	};

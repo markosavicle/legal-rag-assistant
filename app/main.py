@@ -91,6 +91,7 @@ def health():
 
 @app.post("/documents", status_code=201)
 def upload_document(file: UploadFile):
+    """Index a file. `pages_without_text` lists PDF pages with no extractable text (usually scans): they are not searchable."""
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in SUPPORTED:
         raise HTTPException(400, f"Unsupported file type '{suffix}'. Supported: {sorted(SUPPORTED)}")
@@ -104,6 +105,7 @@ def upload_document(file: UploadFile):
                 webhooks.emit(conn, "document.indexed", {
                     "document_id": result["document_id"], "filename": result["filename"],
                     "chunk_count": result["chunks"], "language_script": result["language_script"],
+                    "pages_without_text": result["pages_without_text"],
                 })
                 return result
         except DuplicateDocumentError as e:
@@ -133,7 +135,10 @@ def delete_document(document_id: int):
 
 @app.post("/documents/{document_id}/audit")
 def audit_document(document_id: int):
-    """Extract the contract's key terms with the LLM and check them against the Labour Law."""
+    """Extract the contract's key terms with the LLM and check them against the Labour Law.
+
+    `truncated` is true when the contract was too long to send whole: a "missing field" may be in the unread part.
+    """
     with db.connect() as conn:
         try:
             result = compliance.audit(conn, document_id)

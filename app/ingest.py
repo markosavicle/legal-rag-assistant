@@ -152,7 +152,7 @@ def ingest_file(conn, path: Path, filename: str | None = None) -> dict:
     file_hash = hashlib.sha256(path.read_bytes()).hexdigest()
     extracted = extract_pages(path)
     text, page_starts, page_numbers = join_pages(extracted)
-    pages_without_text = [number for number, body in extracted if number is not None and not normalize(body)]
+    pages_without_text = [number for number, _ in extracted if number is not None and number not in page_numbers]
     content_hash = text_hash(text)
     existing = conn.execute(
         "SELECT id, filename FROM documents WHERE file_hash = %s OR text_hash = %s ORDER BY id LIMIT 1",

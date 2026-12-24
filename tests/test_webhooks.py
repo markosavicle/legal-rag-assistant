@@ -123,7 +123,7 @@ def test_events_from_upload_ask_and_delete_are_signed_and_delivered(client, rece
     document_id = uploaded.json()["document_id"]
     _, indexed = receiver.next("document.indexed")
     assert indexed["data"] == {"document_id": document_id, "filename": ANNEX.name, "chunk_count": uploaded.json()["chunks"],
-                               "language_script": "latin"}
+                               "language_script": "latin", "pages_without_text": []}
 
     answer = client.post("/ask", json={"question": "Kolika je stopa PDV-a?", "documents": [document_id]}).json()
     assert answer["answered"] is False

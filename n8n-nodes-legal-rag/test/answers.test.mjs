@@ -44,14 +44,15 @@ test('duplicateDocumentId parses the 409 message', () => {
 	assert.equal(duplicateDocumentId('Something else'), null);
 });
 
-test('shapeAudit puts the verdict and violation count first', () => {
+test('shapeAudit puts the verdict first and keeps the truncated warning', () => {
 	const violation = { code: 'conflicts_with_law', field: 'annual_leave_days', actual_value: 18 };
-	const audit = { document_id: 4, filename: 'aneks.txt', extracted: { document_type: 'annex' }, violations: [violation], has_violations: true };
+	const audit = { document_id: 4, filename: 'aneks.txt', extracted: { document_type: 'annex' }, violations: [violation], has_violations: true, truncated: true };
 	assert.deepEqual(shapeAudit(audit), {
 		document_id: 4,
 		filename: 'aneks.txt',
 		has_violations: true,
 		violations_count: 1,
+		truncated: true,
 		violations: [violation],
 		extracted: { document_type: 'annex' },
 	});

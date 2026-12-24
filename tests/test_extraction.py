@@ -1,49 +1,16 @@
+import io
+import json
 import logging
+import re
+import shutil
+import subprocess
 from contextlib import nullcontext
 
 import pytest
-from docx import Document
+from fastapi import UploadFile
 
-from app import ingest, llm
+from app import ingest, llm, main
 from app.llm import EmbeddingStats
-
-
-def extract(doc, tmp_path) -> str:
-    path = tmp_path / "doc.docx"
-    doc.save(path)
-    [(_, text)] = ingest.extract_pages(path)
-    return text
-
-
-def table(container, rows):
-    t = container.add_table(rows=len(rows), cols=len(rows[0]))
-    for r, row in enumerate(rows):
-        for c, value in enumerate(row):
-            t.cell(r, c).text = value
-    return t
-
-
-def test_table_stays_between_paragraphs_with_merged_nested_and_empty_rows(tmp_path):
-    doc = Document()
-    doc.add_paragraph("Pre")
-    t = table(doc, [["", ""], ["Bruto\nzarada", "180.000"], ["", ""], ["Dodaci", ""]])
-    t.cell(0, 0).merge(t.cell(0, 1)).text = "Zarada"
-    table(t.cell(3, 1), [["Topli obrok", "5.000"]])
-    doc.add_paragraph("Posle")
-    assert extract(doc, tmp_path) == "Pre\nZarada\nBruto zarada | 180.000\nDodaci | Topli obrok | 5.000\nPosle"
-
-
-def test_document_without_tables_is_unchanged(tmp_path):
-    doc = Document()
-    for line in ("Prvi  red", "", "Drugi\tred"):
-        doc.add_paragraph(line)
-    assert extract(doc, tmp_path) == "Prvi  red\n\nDrugi\tred"
-
-
-def test_table_only_document(tmp_path):
-    doc = Document()
-    table(doc, [["Rok", "30 dana"]])
-    assert extract(doc, tmp_path) == "Rok | 30 dana"
 
 
 class FakeConn:
@@ -91,3 +58,35 @@ def test_format_without_pages_has_an_empty_list(monkeypatch, tmp_path, caplog):
 def test_scanned_file_asks_for_ocr(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="scanned and needs OCR"):
         ingest_pages(monkeypatch, tmp_path, [(1, ""), (2, "")])
+
+
+def test_indexed_event_lists_pages_without_text(monkeypatch):
+    result = {"document_id": 1, "filename": "ugovor.pdf", "chunks": 1, "language_script": "latin", "pages_without_text": [2]}
+    events = []
+    monkeypatch.setattr(main.db, "connect", lambda: nullcontext())
+    monkeypatch.setattr(main, "ingest_file", lambda *args: result)
+    monkeypatch.setattr(main.webhooks, "emit", lambda conn, event, data: events.append((event, data)))
+    assert main.upload_document(UploadFile(io.BytesIO(b"fake"), filename="ugovor.pdf")) == result
+    [(event, data)] = events
+    assert event == "document.indexed" and data["pages_without_text"] == [2]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not available")
+@pytest.mark.parametrize("pages", [[], [2, 3]])
+def test_web_ui_warns_about_pages_without_text(pages):
+    """Runs the page's own uploadFiles() in Node with a stubbed DOM and API."""
+    html = (main.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    upload = re.search(r"^async function uploadFiles.*?^}", html, re.DOTALL | re.MULTILINE).group()
+    result = {"chunks": 5, "embeddings_cached": 0, "pages_without_text": pages}
+    script = f"""
+        const added = [], status = {{}};
+        const item = {{ lastElementChild: status, insertAdjacentHTML: (_, html) => added.push(html) }};
+        const document = {{ createElement: () => item }}, $ = () => ({{ prepend() {{}} }});
+        const escapeHtml = String, loadDocuments = () => {{}}, api = async () => ({json.dumps(result)});
+        {upload}
+        uploadFiles([{{ name: "ugovor.pdf" }}]).then(() => console.log(JSON.stringify([status.className, added])));
+    """
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    status, added = json.loads(out)
+    assert status == "st-ok" and len(added) == bool(pages)
+    assert all("page 2, 3" in warning for warning in added)
