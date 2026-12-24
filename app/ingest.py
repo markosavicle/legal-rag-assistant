@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import re
 from bisect import bisect_right
 from pathlib import Path
@@ -18,6 +19,7 @@ from app.stemmer import stem_text
 from app.text import for_search, script
 
 SUPPORTED = {".pdf", ".docx", ".txt", ".md"}
+log = logging.getLogger("uvicorn.error")
 
 
 class DuplicateDocumentError(Exception):
@@ -148,7 +150,9 @@ def join_pages(pages: list[tuple[int | None, str]]) -> tuple[str, list[int], lis
 def ingest_file(conn, path: Path, filename: str | None = None) -> dict:
     filename = filename or path.name
     file_hash = hashlib.sha256(path.read_bytes()).hexdigest()
-    text, page_starts, page_numbers = join_pages(extract_pages(path))
+    extracted = extract_pages(path)
+    text, page_starts, page_numbers = join_pages(extracted)
+    pages_without_text = [number for number, body in extracted if number is not None and not normalize(body)]
     content_hash = text_hash(text)
     existing = conn.execute(
         "SELECT id, filename FROM documents WHERE file_hash = %s OR text_hash = %s ORDER BY id LIMIT 1",
@@ -159,7 +163,10 @@ def ingest_file(conn, path: Path, filename: str | None = None) -> dict:
 
     chunks = chunk_document(text, settings.chunk_size, settings.chunk_overlap)
     if not chunks:
-        raise ValueError(f"No text could be extracted from {filename}")
+        scanned = ": it looks scanned and needs OCR first" if pages_without_text else ""
+        raise ValueError(f"No text could be extracted from {filename}{scanned}")
+    if pages_without_text:
+        log.warning("%s: no extractable text on pages %s (scanned?), they are not indexed", filename, pages_without_text)
     pages = [page_numbers[bisect_right(page_starts, c.start) - 1] for c in chunks]
 
     search_texts = [for_search(c.text) for c in chunks]
@@ -185,6 +192,7 @@ def ingest_file(conn, path: Path, filename: str | None = None) -> dict:
         "filename": filename,
         "chunks": len(chunks),
         "language_script": script(text),
+        "pages_without_text": pages_without_text,
         "embeddings_cached": stats.cached,
         "embeddings_computed": stats.computed,
         "embedding_tokens": stats.tokens,

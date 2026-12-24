@@ -1,8 +1,10 @@
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
+from app import compliance
+from app.chunking import chunk_document
 from app.compliance import check, parse_extraction
 from scripts.validate_data import extract_fields
 
@@ -47,3 +49,42 @@ def test_parse_extraction_is_strict():
                 '{"document_type": "memo"}', "not json"):
         with pytest.raises(ValueError):
             parse_extraction(bad)
+
+
+class FakeConn:
+    def __init__(self, contents):
+        self.contents = contents
+
+    def execute(self, sql, params):
+        return self
+
+    def fetchone(self):
+        return "ugovor.txt", datetime(2026, 1, 1)
+
+    def fetchall(self):
+        return [(None, content) for content in self.contents]
+
+
+def audit_prompt(monkeypatch, contents) -> tuple[dict, str]:
+    prompts = []
+
+    def chat(messages, **kwargs):
+        prompts.append(messages[-1]["content"])
+        return '{"document_type": "other"}', {}
+
+    monkeypatch.setattr(compliance.llm, "chat", chat)
+    return compliance.audit(FakeConn(contents), 1), prompts[0]
+
+
+def test_audit_reads_a_long_article_without_repeated_text(monkeypatch):
+    text = "Član 1\n" + " ".join(f"Rečenica broj {i} opisuje obavezu." for i in range(60))
+    chunks = chunk_document(text)
+    assert len(chunks) > 1
+    result, prompt = audit_prompt(monkeypatch, [c.text for c in chunks])
+    assert prompt == text and result["truncated"] is False
+
+
+@pytest.mark.parametrize("extra, truncated", [(0, False), (1, True)])
+def test_audit_says_when_the_text_was_cut(monkeypatch, extra, truncated):
+    result, prompt = audit_prompt(monkeypatch, ["a" * (compliance.MAX_CHARS + extra)])
+    assert result["truncated"] is truncated and len(prompt) == compliance.MAX_CHARS
