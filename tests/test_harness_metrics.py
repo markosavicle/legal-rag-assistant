@@ -31,7 +31,16 @@ NAMES = ["figure_citation_validity", "judge_faithfulness", "abstention_recall", 
     ("Rok je 5 dana [1]. Odmor je 20 dana [1].", (1, 2)),  # 5 is only in the uncited passage
     ("Odmor je 20 dana [1]. Rok je 9 dana.", (1, 2)),  # uncited claim with a figure
     ("Poslodavac sme da otpusti radnika.", (0, 1)),  # an answer with no citation at all
-    ("Odmor je 20 dana [1]. Proverite ugovor.", (1, 1)),
+    ("Odmor je 20 dana [1]. Proverite ugovor.", (1, 2)),
+    ("Odmor je 20 dana [1]. Poslodavac sme da otpusti radnika bez razloga. Rok je 5 dana [2].", (2, 3)),
+    ("Poslodavac sme da otpusti radnika bez razloga. Rok je 5 dana [2].", (1, 2)),
+    ("Prema zakonu:\n- odmor je 20 dana [1].\nAdresa nije navedena.", (1, 1)),  # lead-in, missing-info
+    ("Zakon [1] to propisuje.", (1, 1)),  # lower-case continuation
+    ("30. juna ističe rok [1].", (0, 1)),  # a date, not a list marker
+    ("1. januara ističe rok [1].", (0, 1)),
+    ("1. јануара истиче рок [1].", (0, 1)),
+    ("30. dana ističe rok [1].", (0, 1)),
+    ("1. Odmor je 20 dana [1].\n  1. Rok je 5 dana [2].\n2. Odmor je 20 dana [1].", (3, 3)),
     ("Poslodavac sme da otpusti trudnicu [1].", (1, 1)),  # documented limit: wording is not checked
     ("", (0, 0)),
 ])
@@ -54,6 +63,7 @@ def test_recall_at_each_cutoff_for_any_and_all():
 
 
 def row(expected: bool, abstained: bool, grounded: bool = True, **extra) -> dict:
+    extra.setdefault("answer", "Nisam pronašao odgovor u dokumentima." if abstained else "20 [1].")
     return {"answer_expected": expected, "rules": {"abstained": abstained}, "judge": {"grounded": grounded}, **extra}
 
 
@@ -69,6 +79,7 @@ def test_answer_metrics_by_hand():
     ]
     assert answer_ratios(answer_counts(results)) == dict(zip(NAMES, [
         (3, 5), (3, 4), (2, 3), (2, 3), (1, 4), (5, 7)]))
+    assert answer_counts(results)["answers_without_claims"] == 1
 
 
 def test_empty_denominators_are_null_and_dashes():
@@ -80,7 +91,7 @@ def test_empty_denominators_are_null_and_dashes():
     assert [name for name in NAMES if answers[name] is None] == [
         "figure_citation_validity", "abstention_recall", "abstention_precision"]
     report = build_report([result], {"keyword": []}, META)
-    assert "(wording not checked) | - |" in report and "| keyword | - | - | - | - | - |" in report
+    assert "(wording not checked) | -, 1 answers without claim counts skipped |" in report and "| keyword | - | - | - | - | - |" in report
     assert "abstention_recall: unanswerable cases that abstain | - |" in report
 
 
@@ -96,6 +107,23 @@ def test_uncited_answer_is_not_an_abstention():
     result = grade(UNANSWERABLE, response("Odmor je 99 dana."), None, VERDICT)
     assert result["claims"] == {"supported": 0, "total": 1}
     assert answer_counts([result])["abstentions"] == 0
+
+
+def test_partial_answer_with_facts_is_still_checked():
+    partial = grade(CASE, response("Odmor je 99 dana [1]. Adresa nije navedena."), None, {**VERDICT, "grounded": False})
+    pure = grade(UNANSWERABLE, response("Nisam pronašao odgovor u dokumentima [1]."), None, VERDICT)
+    counts = answer_counts([partial, pure])
+    assert answer_ratios(counts)["figure_citation_validity"] == (0, 1)
+    assert answer_ratios(counts)["judge_faithfulness"] == (0, 1)
+    assert counts["partial_abstentions"] == 1
+
+
+@pytest.mark.parametrize("k", ["3", "5", "20"])
+def test_recall_does_not_depend_on_k(run, monkeypatch, k):
+    hits = harness.search(None, "", [], 5, "vector", None)
+    # Like hybrid's candidate pool: any depth but 5 ranks differently.
+    monkeypatch.setattr(harness, "search", lambda conn, q, e, depth, mode, scope: hits if depth == 5 else hits[::-1])
+    assert run("--retrieval-only", "--k", k)["retrieval"]["hybrid"]["recall@3"] == 0.0
 
 
 @pytest.fixture

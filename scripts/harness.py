@@ -13,8 +13,8 @@ Each line of the test set is one case:
 
 For every case the harness checks
 
-  retrieval   did search return the expected passage(s)? Hit@k and MRR at --k, and Recall@1/3/5 at
-              their own depths, for every search mode
+  retrieval   did search return the expected passage(s)? Hit@k and MRR at --k, and Recall@1/3/5 from a
+              search at depth 5 whatever --k is, for every search mode
   rules       deterministic: required / forbidden terms, abstention phrasing, citations that point
               at a passage containing the expected text, numbers that appear in no retrieved passage
   judge       an LLM compares the answer with the reference (correct?) and with the retrieved
@@ -27,12 +27,14 @@ false_abstention or incomplete_answer.
 Answer metrics, over all graded cases. "Abstains" means the refusal rule (rules.abstained), not the
 API's answered=False, which is also set for an answer that merely lacks a citation.
 
-  figure_citation_validity  share of claims (text up to a run of citations) whose citations all exist
+  figure_citation_validity  share of claims (a cited sentence, or an uncited one) whose citations exist
                             and whose figures all appear in a cited passage, its label or the question.
-                            Wording is not checked. Uncited text is a claim only if it has figures or
-                            the answer cites nothing. Abstentions have no claims here, and results
-                            saved without claim counts are left out.
-  judge_faithfulness        non-abstaining answers the judge marks as grounded
+                            Uncited sentences fail, except figure-free lead-ins ("...:"), statements
+                            that something is missing and lower-case continuations. Wording is not
+                            checked. Results saved without claim counts are left out and counted.
+  judge_faithfulness        answers the judge marks as grounded
+                            Both leave out pure refusals only: a partial answer with facts counts here,
+                            although the abstention metrics below still count it as abstaining.
   abstention_recall         unanswerable cases that abstain
   abstention_precision      abstentions that were on unanswerable cases
   false_abstention_rate     answerable cases that abstain
@@ -58,7 +60,7 @@ import openai
 
 from app import db, llm, rag
 from app.config import settings
-from app.rag import cited_numbers, is_refusal
+from app.rag import cited_numbers, is_pure_refusal, is_refusal
 from app.search import MODES, search
 from scripts.evaluate import comparable
 
@@ -218,29 +220,54 @@ def citation_checks(case: dict, answer: str, sources: list[dict]) -> dict:
 
 
 _CITATION_RUN = re.compile(rf"((?:\s*{rag.CITATION.pattern})+)")
+_LIST_MARKER = re.compile(r"(?m)^([ \t]*)(\d+)[.)]\s+")
+_MONTH = re.compile(r"(januar|februar|mart|april|maj|jun|jul|avgust|septemb|oktob|novemb|decemb)(a|u|ar|ra|ru)?\b")
+# shortcut: a line break or ".!?" before a non-lower-case, non-digit ends a sentence, so "d.o.o. Beograd"
+# or hard-wrapped text splits too; use a real sentence splitter if that shows up.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[^a-zčćšžđа-шђјљњћџ\d\s])|\n+")
+
+
+def strip_list_markers(text: str) -> str:
+    """Drop "1. ", "2) " at line starts, which are not figures. Only numbers that count up from 1
+    (per indent) and do not start a date: "30. juna" stays."""
+    following: dict[str, int] = {}
+
+    def drop(m: re.Match) -> str:
+        indent, n = m[1], int(m[2])
+        if n not in (1, following.get(indent)) or _MONTH.match(fold(text[m.end():m.end() + 20])):
+            return m[0]
+        following[indent] = n + 1
+        return ""
+
+    return _LIST_MARKER.sub(drop, text)
 
 
 def claim_checks(question: str, answer: str, sources: list[dict]) -> dict:
-    """Per claim (text up to and including a run of citations): the cited passages exist and every
-    figure in the claim is in one of them, its label or the question."""
+    """Per claim: a sentence ending in citations is supported if the cited passages exist and every
+    figure in it is in one of them, its label or the question. An uncited sentence is unsupported."""
     by_n = {s["n"]: s for s in sources}
-    text = re.sub(r"(?m)^\s*\d+[.)]\s+", "", answer)  # list markers ("2. ...") are not figures
+    text = strip_list_markers(answer)
     supported = total = start = 0
     for run in [*_CITATION_RUN.finditer(text), None]:
         segment = text[start:run.start() if run else len(text)]
-        figures = numbers_in(strip_citations(segment))
-        cited = cited_numbers(run.group()) if run else set()
         start = run.end() if run else len(text)
-        # Trailing text without figures is not a claim, unless it is all there is: an uncited answer.
-        if not cited and not figures and (total or not re.search(r"\w", segment)):
+        sentences = [x for x in _SENTENCE_END.split(strip_citations(segment)) if re.search(r"\w", x)]
+        cited = cited_numbers(run.group()) if run else set()
+        claim = sentences.pop() if run and sentences else ""
+        for sentence in sentences:
+            continuation = total and sentence.lstrip(" ,;.:-–—()*")[:1].islower()
+            if (numbers_in(sentence) or not (continuation or sentence.rstrip(" *_").endswith(":")
+                                             or is_refusal(sentence))):
+                total += 1
+        if not run:
             continue
         total += 1
-        if not cited or not cited <= set(by_n):
+        if not cited <= set(by_n):
             continue
         known = numbers_in(question, with_words=True)
         for n in cited:
             known |= numbers_in(by_n[n]["text"], with_words=True) | numbers_in(by_n[n]["source"])
-        supported += figures <= known
+        supported += numbers_in(claim) <= known
     return {"supported": supported, "total": total}
 
 
@@ -430,13 +457,16 @@ def retrieval_table(retrieval_by_mode: dict[str, list[dict]]) -> list[str]:
 
 def answer_counts(results: list[dict]) -> dict:
     """Claim, grounding and abstention counts; results saved before "claims" still work."""
-    answered = [r for r in results if not r["rules"]["abstained"]]
+    # A partial answer matches the refusal rule but states facts, which must still be checked.
+    answered = [r for r in results if not is_pure_refusal(r["answer"])]
     claims = [r["claims"] for r in answered if "claims" in r]
     answerable = [r["rules"]["abstained"] for r in results if r["answer_expected"]]
     unanswerable = [r["rules"]["abstained"] for r in results if not r["answer_expected"]]
     return {
         "claims_supported": sum(c["supported"] for c in claims), "claims": sum(c["total"] for c in claims),
-        "grounded": sum(r["judge"]["grounded"] for r in answered), "non_abstaining": len(answered),
+        "answers_without_claims": len(answered) - len(claims),
+        "grounded": sum(r["judge"]["grounded"] for r in answered), "factual_answers": len(answered),
+        "partial_abstentions": sum(r["rules"]["abstained"] for r in answered),
         "answerable": len(answerable), "false_abstentions": sum(answerable),
         "unanswerable": len(unanswerable), "abstentions": sum(unanswerable),
     }
@@ -446,7 +476,7 @@ def answer_ratios(c: dict) -> dict[str, tuple[int, int]]:
     """Metric name -> (numerator, denominator) from answer_counts()."""
     return {
         "figure_citation_validity": (c["claims_supported"], c["claims"]),
-        "judge_faithfulness": (c["grounded"], c["non_abstaining"]),
+        "judge_faithfulness": (c["grounded"], c["factual_answers"]),
         "abstention_recall": (c["abstentions"], c["unanswerable"]),
         "abstention_precision": (c["abstentions"], c["abstentions"] + c["false_abstentions"]),
         "false_abstention_rate": (c["false_abstentions"], c["answerable"]),
@@ -485,14 +515,18 @@ def build_report(results: list[dict], retrieval_by_mode: dict[str, list[dict]], 
     agree = [r for r in rule_rows if r["rules"]["passed"] == r["judge"]["correct"]]
     ungrounded = [r for r in results if not r["judge"]["grounded"]]
     with_unsupported = [r for r in results if r["rules"]["unsupported_numbers"]]
-    ratios = {name: pct(*ratio) for name, ratio in answer_ratios(answer_counts(results)).items()}
+    counts = answer_counts(results)
+    ratios = {name: pct(*ratio) for name, ratio in answer_ratios(counts).items()}
+    if skipped := counts["answers_without_claims"]:
+        ratios["figure_citation_validity"] += f", {skipped} answers without claim counts skipped"
     lines += ["## Answers", "", "| Check | Result |", "|---|---|",
               f"| **Overall pass** (judge correct + right citation) | **{pct(sum(r['passed'] for r in results), len(results))}** |",
               f"| Answer accuracy (judge), answerable | {pct(sum(r['judge']['correct'] for r in answerable), len(answerable))} |",
               f"| Abstention (judge), unanswerable | {pct(sum(r['judge']['correct'] for r in unanswerable), len(unanswerable))} |",
               f"| figure_citation_validity: claims with existing citations and cited figures (wording not checked) "
               f"| {ratios['figure_citation_validity']} |",
-              f"| judge_faithfulness: non-abstaining answers judged grounded | {ratios['judge_faithfulness']} |",
+              f"| judge_faithfulness: answers, pure refusals aside, judged grounded | {ratios['judge_faithfulness']} |",
+              f"| Partial answers counted as abstaining below | {counts['partial_abstentions']} |",
               f"| abstention_recall: unanswerable cases that abstain | {ratios['abstention_recall']} |",
               f"| abstention_precision: abstentions on unanswerable cases | {ratios['abstention_precision']} |",
               f"| false_abstention_rate: answerable cases that abstain | {ratios['false_abstention_rate']} |",
@@ -595,9 +629,9 @@ def main() -> None:
             rows = []
             for c in (c for c in cases if c.get("expected")):
                 query, scope = (conn, c["question"], embeddings[c["id"]]), scope_ids(c, ids_by_name)
-                ranked = retrieval_scores(c, search(*query, max(args.k, *CUTOFFS), mode, scope))
-                # A second search, not a slice: hybrid's candidate pool depends on k.
-                scores = retrieval_scores(c, search(*query, args.k, mode, scope)) if args.k < max(CUTOFFS) else ranked
+                # Separate searches, not slices: hybrid's candidate pool depends on k.
+                ranked = retrieval_scores(c, search(*query, max(CUTOFFS), mode, scope))
+                scores = retrieval_scores(c, search(*query, args.k, mode, scope)) if args.k != max(CUTOFFS) else ranked
                 rows.append({**scores, "ranks": ranked["ranks"], "match": c.get("match", "all")})
                 if mode == args.mode:
                     retrieval_default[c["id"]] = scores
