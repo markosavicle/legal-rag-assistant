@@ -20,7 +20,7 @@ def _positive_int(name: str, default: str) -> int:
 
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = field(default_factory=lambda: _env("DATABASE_URL", "postgresql://rag:rag@localhost:5432/rag"))
+    database_url: str = field(default_factory=lambda: _env("DATABASE_URL", "postgresql://rag:rag@127.0.0.1:5432/rag"))
 
     # Plain OpenAI is used unless an Azure OpenAI endpoint is configured.
     # OPENAI_BASE_URL points the same client at any OpenAI-compatible API (Gemini, Ollama, ...).

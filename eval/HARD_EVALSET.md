@@ -11,7 +11,7 @@ settings (see `.env.example`) in the environment:
 
 ```powershell
 docker compose exec db createdb -U rag rag_hard
-$env:DATABASE_URL = "postgresql://rag:rag@localhost:5432/rag_hard"
+$env:DATABASE_URL = "postgresql://rag:rag@127.0.0.1:5432/rag_hard"
 python -m scripts.ingest_dir eval/corpus
 python -m scripts.harness eval/hard_dev.jsonl --check            # test set vs index, no model calls
 python -m scripts.harness eval/hard_dev.jsonl --retrieval-only   # while tuning
