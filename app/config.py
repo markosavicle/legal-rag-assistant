@@ -23,9 +23,13 @@ class Settings:
     embedding_model: str = field(default_factory=lambda: _env("EMBEDDING_MODEL", "text-embedding-3-small"))
     embedding_dim: int = field(default_factory=lambda: int(_env("EMBEDDING_DIM", "1536")))
     chat_model: str = field(default_factory=lambda: _env("CHAT_MODEL", "gpt-4o-mini"))
+    # Tried once when chat_model fails or returns nothing (None = off).
+    chat_fallback_model: str | None = field(default_factory=lambda: _env("CHAT_FALLBACK_MODEL"))
     # Texts embedded per minute at most (0 = no limit). Free tiers count every text as one request.
     embedding_rpm: int = field(default_factory=lambda: int(_env("EMBEDDING_REQUESTS_PER_MINUTE", "0")))
     chat_rpm: int = field(default_factory=lambda: int(_env("CHAT_REQUESTS_PER_MINUTE", "0")))
+    # Seconds to wait for the provider per attempt (0 = 60, or 600 for Ollama).
+    llm_timeout: int = field(default_factory=lambda: int(_env("LLM_TIMEOUT_SECONDS", "0")))
 
     chunk_size: int = field(default_factory=lambda: int(_env("CHUNK_SIZE", "800")))
     chunk_overlap: int = field(default_factory=lambda: int(_env("CHUNK_OVERLAP", "150")))
