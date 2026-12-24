@@ -2,7 +2,7 @@ import re
 import time
 
 from app import llm
-from app.search import Hit, search
+from app.search import Hit, cited_articles_note, search
 from app.rerank import candidate_count, rerank
 from app.text import to_latin
 
@@ -173,6 +173,8 @@ def build_messages(question: str, hits: list[Hit]) -> list[dict]:
     context = "\n\n".join(
         f"[{i}] ({format_source(hit)})\n{hit.content}" for i, hit in enumerate(hits, start=1)
     )
+    if note := cited_articles_note(question, hits):
+        context += f"\n\n{note}"
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}"},
