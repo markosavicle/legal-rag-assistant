@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 
+from app.references import article_numbers, cited_files, names_english_statute
 from app.stemmer import stem
 from app.text import for_search
 
@@ -64,15 +65,6 @@ def build_or_tsquery(query: str) -> str | None:
     return " | ".join(terms) or None
 
 
-# "član 62", "članom 36", "čl. 2a", "članovima 9, 16 i 24" in a question.
-ARTICLE_REFERENCE = re.compile(r"\bč(?:lan\w*\s|l\b\.?)\s*(\d+[a-z]?\b(?:\.?(?:\s*,|\s+i|\s+ili)\s+\d+[a-z]?\b)*)")
-
-
-def article_numbers(query: str) -> list[str]:
-    references = ARTICLE_REFERENCE.findall(for_search(query).lower())
-    return list(dict.fromkeys(number for r in references for number in re.findall(r"\d+[a-z]?", r)))
-
-
 def article_lookup(conn, query: str, k: int, documents: list[int] | None = None) -> list[Hit]:
     """Chunks of the articles a question names explicitly. Every chunk starts with its article heading."""
     numbers = article_numbers(query)
@@ -83,7 +75,30 @@ def article_lookup(conn, query: str, k: int, documents: list[int] | None = None)
         + f" WHERE c.search_text ~* %(pattern)s AND {_in_scope(documents)} ORDER BY c.document_id, c.chunk_index",
         {"pattern": rf"^[Čč](lan|l\.) ({'|'.join(numbers)})\.?(\s|$)", "documents": documents},
     ).fetchall()
-    return first_occurrences([Hit(*row) for row in rows])[:k]
+    # Every indexed file, not only those in scope or with this article, so that a longer law name can win.
+    filenames = {name for name, in conn.execute("SELECT filename FROM documents").fetchall()}
+    hits = _from_cited_files(query, [Hit(*row) for row in rows], filenames)
+    return _interleave(first_occurrences(hits), numbers)[:k]
+
+
+def _from_cited_files(query: str, hits: list[Hit], filenames: set[str]) -> list[Hit]:
+    """Only the hits from the statutes the question names; all hits if it names none.
+
+    No matching file means no hits: the same article number in another law is not what was asked.
+    """
+    files = cited_files(query, filenames)
+    return hits if files is None else [h for h in hits if h.filename in files]
+
+
+def _interleave(hits: list[Hit], numbers: list[str]) -> list[Hit]:
+    """Round-robin over (document, article) groups, so one long article cannot fill every slot."""
+    groups: dict[tuple[str, str], list[Hit]] = {}
+    for hit in hits:
+        number = CHUNK_HEADING.match(for_search(hit.content).lower()).group(1)
+        groups.setdefault((hit.filename, number), []).append(hit)
+    ordered = [groups[key] for key in sorted(groups, key=lambda key: numbers.index(key[1]))]
+    longest = max(map(len, ordered), default=0)
+    return [group[i] for i in range(longest) for group in ordered if i < len(group)]
 
 
 # The heading a chunk starts with, on lower-case Latin text: "član 5", "čl. 5", "član 5. (nastavak)".
@@ -115,8 +130,23 @@ def first_occurrences(hits: list[Hit]) -> list[Hit]:
 def named_article_ids(query: str, hits: list[Hit]) -> set[int]:
     """Chunk ids, among `hits`, of the articles a question names: what article_lookup() found."""
     numbers = article_numbers(query)
-    named = [h for h in hits if (m := CHUNK_HEADING.match(for_search(h.content).lower())) and m.group(1) in numbers]
+    cited = _from_cited_files(query, hits, {h.filename for h in hits})
+    named = [h for h in cited if (m := CHUNK_HEADING.match(for_search(h.content).lower())) and m.group(1) in numbers]
     return {h.chunk_id for h in first_occurrences(sorted(named, key=lambda h: (h.filename, h.chunk_index)))}
+
+
+def cited_articles_note(query: str, hits: list[Hit]) -> str:
+    """A line for the LLM when some articles the question cites are not among the hits, else ""."""
+    numbers = article_numbers(query)
+    cited = _from_cited_files(query, hits, {h.filename for h in hits})
+    if not cited and names_english_statute(query):
+        return ""  # "Labour Law" may well be zakon_o_radu.pdf, so do not claim that it is missing
+    found = {m.group(1) for h in cited if (m := CHUNK_HEADING.match(for_search(h.content).lower()))}
+    if found.issuperset(numbers):
+        return ""
+    present = ", ".join(n for n in numbers if n in found) or "none"
+    return (f"Note: of the articles the question cites, the passages contain only: {present}. Say that the other "
+            "cited articles were not found. The same article number in another law is not the cited article.")
 
 
 def full_text_search(conn, query: str, k: int, documents: list[int] | None = None) -> list[Hit]:
