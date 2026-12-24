@@ -31,8 +31,8 @@ class Settings:
     azure_api_version: str = field(default_factory=lambda: _env("AZURE_OPENAI_API_VERSION", "2024-10-21"))
 
     # With Azure these are deployment names rather than model names.
-    embedding_model: str = field(default_factory=lambda: _env("EMBEDDING_MODEL", "text-embedding-3-small"))
-    embedding_dim: int = field(default_factory=lambda: int(_env("EMBEDDING_DIM", "1536")))
+    embedding_model: str = field(default_factory=lambda: _env("EMBEDDING_MODEL", "gemini-embedding-001"))
+    embedding_dim: int = field(default_factory=lambda: int(_env("EMBEDDING_DIM", "3072")))
     chat_model: str = field(default_factory=lambda: _env("CHAT_MODEL", "gpt-4o-mini"))
     # Tried once when chat_model fails or returns nothing (None = off).
     chat_fallback_model: str | None = field(default_factory=lambda: _env("CHAT_FALLBACK_MODEL"))

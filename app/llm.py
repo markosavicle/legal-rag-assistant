@@ -214,7 +214,9 @@ def chat(messages: list[dict], model: str | None = None, wait: bool = True, **op
     model = model or settings.chat_model
 
     def create(name: str):
-        return client.chat.completions.create(model=name, messages=messages, temperature=0, **options)
+        # Gemini 3 ignores sampling parameters and later generations reject them with a 400.
+        sampling = {} if name.startswith("gemini-3") else {"temperature": 0}
+        return client.chat.completions.create(model=name, messages=messages, **sampling, **options)
 
     error, text, usage = None, "", {}
     try:

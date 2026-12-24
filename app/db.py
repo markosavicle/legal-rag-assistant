@@ -6,8 +6,9 @@ from app.config import settings
 from app.stemmer import stem_text
 from app.transitional import backfill_transitional_start
 
-# pgvector's HNSW index supports at most 2000 dimensions; above that we fall back to exact search,
-# which is fast enough for thousands of chunks.
+# pgvector's HNSW index supports at most 2000 dimensions; above that (the default 3072) there is no
+# vector index and search is exact, which is fast enough for thousands of chunks.
+# shortcut: exact scan, move to a halfvec(3072) expression index (4000 max) when search gets slow.
 HNSW_MAX_DIM = 2000
 
 # Postgres ships no Serbian stemmer, so words are stemmed in Python (app/stemmer.py) and stored in
@@ -149,8 +150,9 @@ def init_db() -> None:
         if existing is not None and existing != settings.embedding_dim:
             raise RuntimeError(
                 f"The database stores {existing}-dimensional embeddings but EMBEDDING_DIM is "
-                f"{settings.embedding_dim}. Switching embedding models needs a fresh database: "
-                "run `docker compose down -v` and re-upload your documents."
+                f"{settings.embedding_dim}. Check that EMBEDDING_MODEL and EMBEDDING_DIM match the database "
+                "(is .env loaded?). Only to switch models on purpose: back up, run `docker compose down -v` "
+                "(this deletes all documents) and re-upload."
             )
         _add_stems(conn)
         conn.execute(SCHEMA)

@@ -4,6 +4,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from app import db
 from app.config import settings
 from scripts.validate_data import (
     SQL_FILE, article_findings, contract_findings, cross_document_findings, document_type, extract_fields,
@@ -106,13 +107,8 @@ def test_every_heading_form_counts_as_an_article():
 
 
 @pytest.fixture
-def conn():
-    try:
-        connection = psycopg.connect(settings.database_url, connect_timeout=2)
-    except psycopg.OperationalError:
-        pytest.skip("database not available")
-    if connection.execute("SELECT to_regclass('chunks')").fetchone()[0] is None:
-        pytest.skip("schema not created")
+def conn(database):
+    connection = psycopg.connect(db.settings.database_url)  # the test database, never the live one
     yield connection
     connection.rollback()
     connection.close()

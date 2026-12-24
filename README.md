@@ -326,7 +326,7 @@ python -m venv .venv && .venv/Scripts/activate   # source .venv/bin/activate on 
 pip install -r requirements.txt
 docker compose up -d db
 pytest
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --env-file .env
 ```
 
 Before pointing n8n (or users) at a deployment, run the preflight. CI runs it against a live API on every push.

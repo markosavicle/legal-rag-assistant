@@ -191,3 +191,13 @@ def test_caller_with_free_quota_is_not_blocked_by_a_sleeping_one():
         wake.set()
         large.join(5)
     assert list(limiter.sent) == [(60.5, 8)]
+
+
+@pytest.mark.parametrize("model, sampling", [("gemini-3.5-flash-lite", {}), ("gpt-4o-mini", {"temperature": 0})])
+def test_sampling_parameters_are_not_sent_to_gemini_3(monkeypatch, model, sampling):
+    sent = {}
+    client = NS(chat=NS(completions=NS(create=lambda **kwargs: sent.update(kwargs) or reply("hi"))))
+    monkeypatch.setattr(llm, "get_client", lambda: client)
+    monkeypatch.setattr(llm, "chat_limiter", llm.RateLimiter(0))
+    llm.chat([], model=model)
+    assert sent == {"model": model, "messages": [], **sampling}
