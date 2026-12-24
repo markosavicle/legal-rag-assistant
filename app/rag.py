@@ -43,16 +43,28 @@ REFUSAL = re.compile(
 # Conditional clauses say when a rule applies ("if the contract names no term, it is 15 days"), not
 # that the answer is missing. Matched on the same folded text. Anything unclear is left in place.
 _CLAUSE = r"(?:[^,.!?;:\[\]]|\[[\d, ]+\]|(?<=\d)[.,](?=\d))*"
-# At the start of a sentence, up to its comma, with a main clause after it.
+# At the start of a sentence, or after an opening "according to art. 5,", up to its comma, with a main
+# clause after it.
 # shortcut: a missing comma before a later one is not detected; that needs a parser.
+_INTRO = (
+    r"(?:(?:prema|po|u skladu sa|shodno|na osnovu|according to|under|pursuant to|in accordance with)\b"
+    r"(?:[^,.!?;:]|\b(?:cl|st|tac|art|sec)\.|(?<=\d)\.(?=\d))*, )?"
+)
 _LEADING_CONDITION = re.compile(
-    r"(^[-*• ]*|[.!?] (?:\[[\d, ]+\] )*[-*• ]*)(?:ako|ukoliko|kada|if|unless|when)\b"
+    r"((?:^[-*• ]*|[.!?] (?:\[[\d, ]+\] )*[-*• ]*)" + _INTRO + r")(?:ako|ukoliko|kada|if|unless|when)\b"
     + _CLAUSE + r",(?= (?!(?:a|ali|dok|but) )[a-z])"
 )
 # At the end of a sentence or before its citation. English needs no comma.
 _TRAILING_CONDITION = re.compile(
     r"(?:, (?:ako|ukoliko|if|unless)|(?<![.!?\]]) (?:if|unless))\b"
     r"(?:[^,.!?;:\[]|(?<=\d)[.,](?=\d))*(?=$|[.!?](?: |$)| ?\[)"
+)
+# "I cannot say if ..." is an indirect question, not a condition: keep the tail when the sentence before
+# it is negated, uncertain or about knowing something.
+_HEDGE = re.compile(
+    r"n['’]t\b|\b(not|no|cannot|unable|impossible|unclear|uncertain|unsure|unknown|nothing|neither|nowhere"
+    r"|silent|say|says|tell|know|determine|confirm|clear|check|checked|see|sure|verify|wonder|ask|asked"
+    r"|ne|nije|nisu|nisam|nema|nejasno)\b"
 )
 
 
@@ -115,9 +127,18 @@ def cited_numbers(answer: str) -> set[int]:
     return {int(n) for group in CITATION.findall(answer) for n in re.findall(r"\d+", group)}
 
 
+def _drop_condition(match: re.Match) -> str:
+    sentence = re.split(r"[.!?] (?=[a-z\[*•-])", match.string[:match.start()])[-1]
+    return match[0] if _HEDGE.search(sentence) else ""
+
+
+def _without_conditions(text: str) -> str:
+    return _TRAILING_CONDITION.sub(_drop_condition, _LEADING_CONDITION.sub(r"\1", text))
+
+
 def is_refusal(answer: str) -> bool:
     text = " ".join(to_latin(answer).lower().split()).translate(_FOLD)
-    return bool(REFUSAL.search(_TRAILING_CONDITION.sub("", _LEADING_CONDITION.sub(r"\1", text))))
+    return bool(REFUSAL.search(_without_conditions(text)))
 
 
 def answer_status(answer: str, source_count: int) -> tuple[bool, list[int]]:
