@@ -168,8 +168,9 @@ abstained = is_refusal
 
 
 def rule_checks(case: dict, answer: str, sources: list[dict]) -> dict:
-    missing = [t for t in case.get("must_include", []) if not contains_term(answer, t)]
-    forbidden = [t for t in case.get("must_not_include", []) if contains_term(answer, t)]
+    text = strip_citations(answer)  # a "[3]" must not satisfy the term "3"
+    missing = [t for t in case.get("must_include", []) if not contains_term(text, t)]
+    forbidden = [t for t in case.get("must_not_include", []) if contains_term(text, t)]
     declined = abstained(answer)
     if case["answer"] is None:
         passed = declined and not forbidden
@@ -315,9 +316,10 @@ def regrade(result: dict, case: dict) -> dict:
     """Re-apply the rule checks to a saved result after the rules changed, without LLM calls.
     Passages are not saved, so numbers-in-no-passage only drops numbers from the passage labels."""
     answer = result["answer"]
+    text = strip_citations(answer)
     rules = {**result["rules"],
-             "missing": [t for t in case.get("must_include", []) if not contains_term(answer, t)],
-             "forbidden": [t for t in case.get("must_not_include", []) if contains_term(answer, t)],
+             "missing": [t for t in case.get("must_include", []) if not contains_term(text, t)],
+             "forbidden": [t for t in case.get("must_not_include", []) if contains_term(text, t)],
              "abstained": abstained(answer)}
     rules["passed"] = (rules["abstained"] if case["answer"] is None else not rules["missing"]) and not rules["forbidden"]
     labels = set().union(*(numbers_in(s["source"]) for s in result["sources"]))
