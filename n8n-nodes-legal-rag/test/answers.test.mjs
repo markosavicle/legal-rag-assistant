@@ -34,6 +34,13 @@ test('simplifyAnswer without citations counts as not answered', () => {
 	assert.equal(simplifyAnswer('Q?', { ...response, answer: 'I could not find it.' }).answered, false);
 });
 
+test('simplifyAnswer passes on what the grounding check removed and whether it ran', () => {
+	const checked = simplifyAnswer('Q?', { ...response, unsupported_claims: ['Rok je 99 dana [1].'], grounding_verified: false });
+	assert.deepEqual([checked.unsupportedClaims, checked.groundingVerified], [['Rok je 99 dana [1].'], false]);
+	const older = simplifyAnswer('Q?', response);
+	assert.deepEqual([older.unsupportedClaims, older.groundingVerified], [[], null]);
+});
+
 test('formatCitations makes one line per passage and truncates', () => {
 	const text = formatCitations([{ n: 1, source: 'a.pdf', text: 'x'.repeat(10) + '\n  y' }], 5);
 	assert.equal(text, '[1] a.pdf: xxxxx…');

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Question → Ask** returns `unsupportedClaims` (claims the API removed because the passages do not support them) and `groundingVerified`: true when every claim was checked, false when the check failed and the answer may contain unsupported claims, null when no check was made. The check is on when the API runs with `GROUNDING_CHECK=true`.
 - **Document → Audit Contract** returns `truncated`: true when the contract was too long to send whole, so a "missing field" finding may be in the unread part.
 - Upload output and the `document.indexed` event include `pages_without_text`: PDF pages with no extractable text (usually scans), which are not searchable.
 

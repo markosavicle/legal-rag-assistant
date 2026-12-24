@@ -7,6 +7,7 @@ from app import grounding, llm, rag
 from app.config import Settings
 from app.search import Hit
 from app.text import _CYRILLIC, _LATIN
+from scripts import evaluate_grounding
 
 HITS = [Hit(i, name, None, i, text, 0.5) for i, (name, text) in enumerate([
     ("ugovor_7.txt", "Član 6.\nAna Jović ima pravo na godišnji odmor od 22 radna dana. Zarada iznosi 180.000,00 dinara."),
@@ -24,8 +25,10 @@ def cyrillic(text: str) -> str:
     return text
 
 
-def verdicts(*values) -> str:
-    return json.dumps({"verdicts": {str(i): v for i, v in enumerate(values, start=1)}})
+def verdicts(*values, **refers_to) -> str:
+    """The judge's reply; c3=2 says that claim 3 refers to claim 2."""
+    return json.dumps({"verdicts": {str(i): v for i, v in enumerate(values, start=1)},
+                       "refers_to": {claim[1:]: needs for claim, needs in refers_to.items()}})
 
 
 @pytest.fixture
@@ -58,6 +61,9 @@ def ask(chat, monkeypatch):
     ["Traje 20 dana. [1][3]", "Zarada raste. [2]"],
     ["Prema čl. 36 st. 2. Zakona i br. 24 važi rok [1].", "Rok je 5 dana!", "Poslodavac je Primer d.o.o. Niš [2]."],
     ["Od 01.09.2026. Ana prima 180.000,00 dinara [1].", "Dana 15.03.2026. godine počinje [2]."],
+    ["Ugovor je zaključen 2024.", "Zakup traje 5 godina [1]."],
+    ["Ugovor je zaključen 15.03.2024.", "Zakup traje 5.", "Rok je 30.", "Kraj [1]."],
+    ["Prema članu 36. Zakona i stavu 1. i 2. Pravilnika važi rok [1].", "1. Zarada raste [2]."],
 ])
 def test_split(script, claims):
     text = script(" ".join(claims))
@@ -65,20 +71,12 @@ def test_split(script, claims):
     assert "".join(c + space for c, space in grounding.split(text)) == text
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("180.000,00 ili 180,000.00 ili 180000", {180000}), ("1.200,50 i 1200.50", {1200.5}),
-    ("dvadeset i pet, šestog, thirty", {25, 6, 30}), ("01.09.2026. i 01. 09. 2026", {(1, 9, 2026)}), ("zato što", set()),
-])
-def test_numbers(text, expected):
-    assert grounding._numbers(text) == expected
-
-
 def test_one_call_judges_every_claim_by_its_passages(ask, chat):
     wrong_name = "Nikola Ilić ima pravo na odmor od 22 radna dana [1]."
-    result = ask(f"{LEAVE} {wrong_name}\n\n- {FALSE}\n\n{PROBATION} To važi za sve.", verdicts(True, False, False, True, True))
+    result = ask(f"{LEAVE} {wrong_name}\n\n- {FALSE}\n\n{PROBATION} To važi za sve.", verdicts(True, False, False, True, True, c5=4))
     assert result["answer"] == f"{LEAVE}\n\n{PROBATION} To važi za sve."
     assert result["unsupported_claims"] == [wrong_name, f"- {FALSE}"]
-    assert result["answered"] and result["citations"] == [1, 2]
+    assert result["answered"] and result["citations"] == [1, 2] and result["grounding_verified"] is True
     assert result["usage"] == {"prompt_tokens": 20, "completion_tokens": 2}
     _, (messages, options) = chat.calls
     assert options == {"wait": False, "response_format": {"type": "json_object"}}
@@ -90,33 +88,36 @@ def test_one_call_judges_every_claim_by_its_passages(ask, chat):
 
 @pytest.mark.parametrize("reply", [None, "{oops}", "[]", '{"verdicts": null}', '{"verdicts": [true]}', '{"1": true}',
                                    verdicts("true"), verdicts(1), TimeoutError("quota")])
-def test_without_a_verdict_only_unknown_numbers_are_removed(ask, reply, caplog):
-    result = ask(f"{LEAVE} Odmor odobrava poslodavac [1]. {FALSE}", reply)
-    assert result["answer"] == f"{LEAVE} Odmor odobrava poslodavac [1]." and result["unsupported_claims"] == [FALSE]
+def test_without_a_verdict_the_answer_stays_and_is_marked_unverified(ask, reply, caplog):
+    text = f"{LEAVE} Nikola Ilić odobrava odmor [1]. {FALSE}"
+    result = ask(text, reply)
+    assert (result["answer"], result["unsupported_claims"], result["grounding_verified"]) == (text, [], False)
     assert "No grounding verdict for 3 of 3 claims" in caplog.text
 
 
-def test_missing_verdict_does_not_affect_the_others(chat):
-    chat.replies = [verdicts(True)]
-    assert grounding.verify(QUESTION, f"{FALSE} Rok je 90 dana [2].", HITS)[:2] == (FALSE, ["Rok je 90 dana [2]."])
-
-
-@pytest.mark.parametrize("script", [str, cyrillic])
-@pytest.mark.parametrize("claim, kept", [
-    ("1. Zarada iznosi 180,000.00 dinara [1].", True), ("Zarada iznosi 180 dinara [1].", False),
-    ("Probni rad traje šest meseci [2].", True), ("Probni rad traje devet meseci [2].", False),
-    ("Ugovor je od 15.03.2026. godine [2].", True), ("Ugovor je od 15.03.2025. godine [2].", False),
-    ("Odmor traje 20 dana [1].", False), ("Odmor traje 20 dana.", True),  # 20 is only in passage 3
-    ("Prema dokumentu ugovor_7.txt odmor traje 22 dana [1].", True), ("Odmor traje 7 dana [1].", False),
-    # The question says 30 days.
-    ("Odmor ne traje 30 dana, već najmanje 20 [3].", True), ("Odmor traje najmanje 20, a ne 30 dana [3].", True),
-    ("Odmor traje 30 dana [3].", False), ("Ne, odmor traje 30 dana [3].", False),
-    ("Odmor ne može biti kraći od 30 dana [3].", False), ("Odmor ne traje 40 dana [3].", False),
-])
-def test_number_fallback(chat, script, claim, kept):
+@pytest.mark.parametrize("claim", ["Dva uslova važe: rok je 30 dana [1].", "Jedan od uslova je rok od 30 dana [1]."])
+def test_a_failed_check_keeps_true_claims_with_number_words(chat, claim):
     chat.replies = [TimeoutError("quota")]
-    result = grounding.verify(script("Da li odmor traje 30 dana?"), script(claim), HITS)
-    assert result[:2] == ((script(claim), []) if kept else ("", [script(claim)]))
+    hits = [replace(HITS[0], content="Rok je 30 dana.")]
+    assert grounding.verify("Koji je rok?", claim, hits) == (claim, [], False, {})
+
+
+def test_a_missing_verdict_does_not_affect_the_others(ask):
+    result = ask(f"{LEAVE} {FALSE} Rok je 90 dana [2].", verdicts(True, False))
+    assert result["answer"] == f"{LEAVE} Rok je 90 dana [2]." and result["unsupported_claims"] == [FALSE]
+    assert result["grounding_verified"] is False
+
+
+@pytest.mark.parametrize("refers_to", [{"c3": 2, "c4": 3}, {"c3": "2", "c4": [1, 3]}])
+def test_claims_that_refer_to_a_removed_one_are_removed_too(ask, refers_to):
+    result = ask(f"{LEAVE} {FALSE} To važi za sve. Izuzetaka od toga nema.", verdicts(True, False, True, None, **refers_to))
+    assert result["answer"] == LEAVE
+    assert result["unsupported_claims"] == [FALSE, "To važi za sve.", "Izuzetaka od toga nema."]
+
+
+def test_a_claim_that_refers_to_a_kept_one_stays(ask):
+    text = f"{FALSE} {LEAVE} To važi za sve."
+    assert ask(text, verdicts(False, True, True, c3=2))["answer"] == f"{LEAVE} To važi za sve."
 
 
 @pytest.mark.parametrize("question, refusal", [
@@ -147,4 +148,14 @@ def test_off_by_default_and_without_a_call(ask, chat, monkeypatch):
     assert Settings().grounding_check is False
     result = ask(f"{FALSE} Rok je 5 dana [9].", on=False)
     assert (result["answer"], result["answered"], result["citations"]) == (f"{FALSE} Rok je 5 dana [9].", True, [1])
-    assert result["unsupported_claims"] == [] and len(chat.calls) == 1
+    assert result["unsupported_claims"] == [] and result["grounding_verified"] is None and len(chat.calls) == 1
+
+
+def test_the_verifier_evaluation_counts_both_kinds_of_error(monkeypatch, capsys):
+    cases = evaluate_grounding.load()
+    assert cases and all(hits for _, _, hits in cases)
+    replies = iter([(None, [], False, {})] + [("", ["x"], True, {})] * (2 * len(cases) - 1))  # one skipped, the rest removed
+    monkeypatch.setattr(grounding, "verify", lambda *args: next(replies))
+    evaluate_grounding.main()
+    out, n = capsys.readouterr().out, len(cases)
+    assert f"{n - 1}/{n - 1} true answers" in out and f"{n}/{n} false answers" in out and "No verdict       1 " in out

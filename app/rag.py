@@ -150,10 +150,10 @@ def answer(conn, question: str, k: int, mode: str = "vector", documents: list[in
         text, usage = llm.chat(build_messages(question, hits))
         text = match_script(question, text)
     text = localize_refusal(question, text)
-    generated, unsupported, check_usage = text, [], {}
+    generated, unsupported, verified, check_usage = text, [], None, {}
     if settings.grounding_check and hits and not is_pure_refusal(text):
         if answer_status(text, len(hits))[1]:  # without a valid citation it is refused below, checked or not
-            text, unsupported, check_usage = grounding.verify(question, text, hits)
+            text, unsupported, verified, check_usage = grounding.verify(question, text, hits)
         if not answer_status(text, len(hits))[1]:
             text = _fixed_refusal(question)
     finished = time.perf_counter()
@@ -166,6 +166,8 @@ def answer(conn, question: str, k: int, mode: str = "vector", documents: list[in
         "answered": answered,
         "citations": citations,
         "unsupported_claims": unsupported,
+        # False: the check failed for some or all claims, which stayed in the answer. None: no check was made.
+        "grounding_verified": verified,
         "sources": [
             {"n": i, "source": format_source(h), "chunk_id": h.chunk_id, "score": round(h.score, 4), "text": h.content}
             for i, h in enumerate(hits, start=1)
