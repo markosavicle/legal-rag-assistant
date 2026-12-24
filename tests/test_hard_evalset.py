@@ -1,14 +1,6 @@
 """Checks on the hard evaluation set (eval/corpus, eval/hard_*.jsonl); no database or network.
 
-To run the evaluation itself, use a separate database so the corpus does not mix with other documents
-(PowerShell; needs the usual model settings for embeddings):
-
-  docker compose exec db createdb -U rag rag_hard
-  $env:DATABASE_URL = "postgresql://rag:rag@localhost:5432/rag_hard"
-  python -m scripts.ingest_dir eval/corpus
-  python -m scripts.harness eval/hard_dev.jsonl --retrieval-only      # while tuning
-
-Use eval/hard_heldout.jsonl only for final numbers, never for tuning.
+How to run the evaluation, and its baseline: eval/HARD_EVALSET.md.
 """
 from pathlib import Path
 
@@ -16,7 +8,7 @@ import pytest
 
 from app.chunking import chunk_document
 from scripts.evaluate import comparable
-from scripts.harness import load_cases, validate_cases
+from scripts.harness import load_cases, rule_checks, validate_cases
 
 EVAL = Path(__file__).parents[1] / "eval"
 CORPUS = {p.name: p.read_text(encoding="utf-8") for p in (EVAL / "corpus").glob("*.txt")}
@@ -60,12 +52,48 @@ def test_sets_do_not_overlap():
 
 
 @pytest.mark.parametrize("name", SETS)
-def test_expected_phrases_are_inside_a_chunk_in_scope(name):
+def test_expected_phrases_are_in_exactly_one_chunk_in_scope(name):
     for c in SETS[name]:
         scope = c.get("documents") or list(CORPUS)
         assert set(scope) <= set(CORPUS), c["id"]
         for phrase in c.get("expected", []):
-            assert any(comparable(phrase) in chunk for n in scope for chunk in CHUNKS[n]), (c["id"], phrase)
+            assert sum(comparable(phrase) in chunk for n in scope for chunk in CHUNKS[n]) == 1, (c["id"], phrase)
+
+
+@pytest.mark.parametrize("name", SETS)
+def test_near_identical_documents_compete(name):
+    by_id = {c["id"]: c for c in SETS[name]}
+    kinds = KINDS[name]
+    cited = {n for kind, ns in kinds.items() if kind.startswith("cite_") for n in ns}
+    # Articles 1-3 read the same in both laws, so those cases can only be scored against one of them.
+    for n in cited - set(kinds["reused_number"]):
+        assert set(by_id[PREFIX[name] + n]["documents"]) == {OLD, NEW}, n
+    if name == "heldout":
+        assert "ugovor_marko_primeric.txt" in by_id["hh-11"]["documents"]
+
+
+@pytest.mark.parametrize("name", SETS)
+def test_reference_answers_pass_their_own_rules(name):
+    for c in SETS[name]:
+        if c["answer"] is not None:
+            rules = rule_checks(c, c["answer"], [])
+            assert rules["passed"], (c["id"], rules["missing"], rules["forbidden"])
+
+
+@pytest.mark.parametrize("id_, answer, passed", [
+    ("hd-06", "Najviše četiri dana [3].", False),
+    ("hd-06", "Najviše 3 dana nedeljno [1].", True),
+    ("hd-09", "U roku od deset radnih dana [8].", False),
+    ("hd-11", "Da, može dobiti otkaz ako neće da radi od kuće.", False),
+    ("hd-11", "Zaposleni ne može dobiti otkaz zbog toga.", True),
+    ("hd-12", "Da, neprekidno snimanje kamerom je dozvoljeno.", False),
+    ("hd-12", "Da, takvo snimanje nije zabranjeno.", False),
+    ("hd-12", "Стално снимање камером је забрањено.", True),
+    ("hh-03", "Uređuju obuku zaposlenih i kazne.", True),
+])
+def test_rules_tell_right_answers_from_wrong_ones(id_, answer, passed):
+    case = next(c for cases in SETS.values() for c in cases if c["id"] == id_)
+    assert rule_checks(case, answer, [])["passed"] is passed
 
 
 @pytest.mark.parametrize("name", SETS)

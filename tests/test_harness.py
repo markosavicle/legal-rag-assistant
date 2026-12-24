@@ -1,6 +1,6 @@
 from app.search import Hit
 from scripts.harness import (
-    abstained, citation_checks, classify, contains_term, parse_judgement, retrieval_scores, rule_checks,
+    abstained, citation_checks, classify, contains_term, parse_judgement, regrade, retrieval_scores, rule_checks,
     unsupported_numbers, validate_cases,
 )
 
@@ -94,6 +94,15 @@ def result(**overrides) -> dict:
     base = {"passed": False, "answer_expected": True, "retrieval": {"hit": True},
             "judge": {"correct": False, "grounded": True}, "rules": {"abstained": False, "unsupported_numbers": []}}
     return {**base, **overrides}
+
+
+def test_citation_markers_do_not_count_as_terms():
+    case = {**CASE, "must_include": ["tri|3"], "must_not_include": ["2"]}
+    answer = "Najviše četiri dana [2][3]."
+    rules = rule_checks(case, answer, SOURCES)
+    assert rules["missing"] == ["tri|3"] and rules["forbidden"] == []
+    regraded = regrade(result(rules=rules, answer=answer, sources=[]), case)["rules"]
+    assert regraded["missing"] == ["tri|3"] and regraded["forbidden"] == []
 
 
 def test_classify_root_causes():
