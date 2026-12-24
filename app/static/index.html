@@ -74,6 +74,7 @@
   .turn .a { white-space: normal; }
   .turn .a p { margin: 0 0 8px; }
   .cite { border: 0; background: var(--accent-soft); color: var(--accent); border-radius: 5px; padding: 0 5px; font-size: 12px; font-weight: 700; cursor: pointer; vertical-align: 1px; }
+  .removed { font-size: 13px; color: var(--muted); }
   .stats { font-size: 12px; color: var(--muted); margin-top: 6px; }
   details { margin-top: 10px; }
   summary { cursor: pointer; font-size: 13px; color: var(--muted); }
@@ -342,6 +343,7 @@ async function ask() {
     turn.innerHTML = `
       <div class="q">${escapeHtml(question)}</div>
       <div class="a">${renderAnswer(result.answer, turnId)}</div>
+      ${result.unsupported_claims.length ? `<div class="removed">Removed from the answer, because the sources do not support it:<ul>${result.unsupported_claims.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>` : ""}
       <div class="stats">${modeLabel} search${scopeLabel} · ${result.sources.length} sources · search ${(result.retrieval_ms / 1000).toFixed(1)} s${result.rerank_ms ? ` + rerank ${(result.rerank_ms / 1000).toFixed(1)} s` : ""} + answer ${(result.generation_ms / 1000).toFixed(1)} s${tokens ? ` · ${tokens} tokens` : ""}</div>
       ${result.sources.length ? `<details><summary>Show the ${result.sources.length} source passages</summary><div class="sources">${renderSources(result.sources, turnId, askedMode)}</div></details>` : ""}`;
     $("#question").value = "";

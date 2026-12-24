@@ -36,6 +36,8 @@ class Settings:
         "RERANK", str(int(_env("RERANK_CANDIDATES", "0")) > 0)).lower() in ("true", "1", "yes"))
     # Passages retrieved for the model to choose from. 0 used to mean off; now it means the default.
     rerank_candidates: int = field(default_factory=lambda: int(_env("RERANK_CANDIDATES", "0")) or 30)
+    # Check every claim of an answer against its passages (app/grounding.py), at one extra chat call per answer.
+    grounding_check: bool = field(default_factory=lambda: _env("GROUNDING_CHECK", "false").lower() in ("true", "1", "yes"))
 
     # When set, every API call must send it in the X-API-Key header (the web page asks for it once).
     # Leave empty for local use; set it before exposing the API to n8n or anything on a network.

@@ -1,7 +1,8 @@
 import re
 import time
 
-from app import llm
+from app import grounding, llm
+from app.config import settings
 from app.search import Hit, search
 from app.rerank import candidate_count, rerank
 from app.text import to_latin
@@ -23,7 +24,7 @@ Only if no passage is relevant, do not guess and reply with exactly one sentence
 Answer in the same language and script (Latin or Cyrillic) as the question, even if the passages use the other script."""
 
 CYRILLIC = re.compile(r"[Ѐ-ӿ]")
-CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+CITATION = grounding.CITATION
 
 # Ways the model says the documents do not answer the question (Serbian and English), matched on
 # Latin, lower-case text without diacritics. Partial answers ("the address is not given") count too:
@@ -149,18 +150,27 @@ def answer(conn, question: str, k: int, mode: str = "vector", documents: list[in
         text, usage = llm.chat(build_messages(question, hits))
         text = match_script(question, text)
     text = localize_refusal(question, text)
+    generated, unsupported, check_usage = text, [], {}
+    if settings.grounding_check and hits and not is_pure_refusal(text):
+        if answer_status(text, len(hits))[1]:  # without a valid citation it is refused below, checked or not
+            text, unsupported, check_usage = grounding.verify(question, text, hits)
+        if not answer_status(text, len(hits))[1]:
+            text = _fixed_refusal(question)
     finished = time.perf_counter()
     answered, citations = answer_status(text, len(hits))
+    # Removing "the address is not given" does not make a partial answer complete.
+    answered = answered and not is_refusal(generated)
 
     return {
         "answer": text,
         "answered": answered,
         "citations": citations,
+        "unsupported_claims": unsupported,
         "sources": [
             {"n": i, "source": format_source(h), "chunk_id": h.chunk_id, "score": round(h.score, 4), "text": h.content}
             for i, h in enumerate(hits, start=1)
         ],
-        "usage": {name: usage.get(name, 0) + rerank_usage.get(name, 0) for name in usage | rerank_usage},
+        "usage": {n: sum(u.get(n, 0) for u in (usage, rerank_usage, check_usage)) for n in usage | rerank_usage | check_usage},
         "latency_ms": round((finished - started) * 1000),
         "retrieval_ms": round((retrieved - started) * 1000),
         "rerank_ms": round((reranked - retrieved) * 1000),
