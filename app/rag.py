@@ -52,6 +52,12 @@ _ENGLISH_WORDS = re.compile(
 REFUSAL_SR_LATIN = "Nisam pronašao odgovor u dokumentima."
 REFUSAL_SR_CYRILLIC = "Нисам пронашао одговор у документима."
 REFUSAL_EN = "I could not find the answer in the documents."
+# For an empty model reply (e.g. a safety block). Not a refusal: the documents may well have the answer.
+NO_REPLY = {
+    REFUSAL_SR_LATIN: "Model nije vratio odgovor. Pokušajte ponovo ili preformulišite pitanje.",
+    REFUSAL_SR_CYRILLIC: "Модел није вратио одговор. Покушајте поново или преформулишите питање.",
+    REFUSAL_EN: "The model returned no answer. Try again or rephrase the question.",
+}
 
 # A whole answer that is nothing but "could not find it", in any wording. Small models write
 # ungrammatical Serbian here ("Ne mogao sam da pronađem odgovor u dokumentima [1][2][3].") and cite
@@ -147,7 +153,7 @@ def answer(conn, question: str, k: int, mode: str = "vector", documents: list[in
         text, usage = "I could not find anything relevant in the uploaded documents.", {}
     else:
         text, usage = llm.chat(build_messages(question, hits))
-        text = match_script(question, text)
+        text = match_script(question, text) if text else NO_REPLY[_fixed_refusal(question)]
     text = localize_refusal(question, text)
     finished = time.perf_counter()
     answered, citations = answer_status(text, len(hits))

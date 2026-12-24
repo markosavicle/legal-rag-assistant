@@ -52,6 +52,23 @@ def test_large_upload_is_spread_over_minutes():
     assert fake.now >= 4 * 60
 
 
+def test_steady_small_requests_cannot_starve_a_large_one():
+    rl, fake = limiter(10)
+
+    def sleep(seconds):
+        fake.sleep(seconds)
+        assert len(fake.sleeps) < 10, "starved"
+        # A small request takes the freed room first, unless the large one holds the lock.
+        if not rl.lock.locked():
+            rl.sent.append((fake.now, 3))
+
+    rl.sleep = sleep
+    rl.acquire(3)
+    rl.acquire(8)
+    assert fake.now == pytest.approx(121)  # one window of losing out, one holding the others back
+    assert not rl.lock.locked()
+
+
 def test_batch_larger_than_limit_is_rejected():
     rl, _ = limiter(90)
     with pytest.raises(ValueError):

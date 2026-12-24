@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
-from openai import AzureOpenAI, OpenAI, RateLimitError
+from openai import APIConnectionError, AzureOpenAI, InternalServerError, OpenAI, RateLimitError
 
 from app.config import settings
 from app.text import for_search
@@ -15,13 +15,20 @@ from app.text import for_search
 log =logging.getLogger("uvicorn.error")
 
 EMBEDDING_BATCH_SIZE = 100
-# The client retries transient errors (including short 429s) with exponential backoff.
-MAX_RETRIES = 6
+# The client retries transient errors and timeouts, so a hung provider holds a request for 3 timeouts.
+# Longer 429s are waited out by _within_quota.
+MAX_RETRIES = 2
+# Defaults for LLM_TIMEOUT_SECONDS. Ollama on a CPU can take minutes to load a model and answer.
+# shortcut: limits each wait for data, not the whole attempt; add a deadline if a provider trickles bytes.
+REQUEST_TIMEOUT_SECONDS = 60
+OLLAMA_TIMEOUT_SECONDS = 600
 # Per-minute quotas need a longer wait than the client's backoff covers.
 RATE_LIMIT_WAIT_SECONDS = 30
 RATE_LIMIT_ATTEMPTS = 4
 # How long a chat call that must not wait (chat(wait=False)) may take before the caller goes on without it.
 NO_WAIT_TIMEOUT_SECONDS = 30
+# Failures another model may not share: connection errors and timeouts, HTTP 5xx, used-up quotas.
+FALLBACK_ERRORS = (APIConnectionError, InternalServerError, RateLimitError)
 
 
 class RateLimiter:
@@ -40,22 +47,35 @@ class RateLimiter:
             return
         if count > self.per_minute:
             raise ValueError(f"Cannot send {count} texts at once with a limit of {self.per_minute} per minute")
-        # A waiting caller sleeps with the lock held, so a lock that stays held also means a full window.
-        if not self.lock.acquire(timeout=-1 if wait else 1):
-            raise TimeoutError(f"The quota of {self.per_minute} per minute is used up")
-        try:
-            while True:
-                now = self.clock()
-                while self.sent and now - self.sent[0][0] >= 60:
-                    self.sent.popleft()
-                if sum(c for _, c in self.sent) + count <= self.per_minute:
-                    break
-                if not wait:
+        started = self.clock()
+        while True:
+            # Checking the window and recording the send share the lock; sleeping normally does not.
+            # The exception below sleeps with it held, so a lock that stays held also means a full window.
+            if not self.lock.acquire(timeout=-1 if wait else 1):
+                raise TimeoutError(f"The quota of {self.per_minute} per minute is used up")
+            try:
+                delay = self._try_send(count)
+                if delay and not wait:
                     raise TimeoutError(f"The quota of {self.per_minute} per minute is used up")
-                self.sleep(60 - (now - self.sent[0][0]) + 0.5)
-            self.sent.append((self.clock(), count))
-        finally:
-            self.lock.release()
+                # Smaller requests kept taking the room for a whole window: hold them back until this one is sent.
+                while delay and self.clock() - started >= 60:
+                    self.sleep(delay)
+                    delay = self._try_send(count)
+            finally:
+                self.lock.release()
+            if not delay:
+                return
+            self.sleep(delay)
+
+    def _try_send(self, count: int) -> float:
+        """Record the send and return 0, or return how long to wait for room. Call with the lock held."""
+        now = self.clock()
+        while self.sent and now - self.sent[0][0] >= 60:
+            self.sent.popleft()
+        if sum(c for _, c in self.sent) + count <= self.per_minute:
+            self.sent.append((now, count))
+            return 0
+        return 60 - (now - self.sent[0][0]) + 0.5
 
 
 embedding_limiter = RateLimiter(settings.embedding_rpm)
@@ -64,16 +84,20 @@ chat_limiter = RateLimiter(settings.chat_rpm)
 
 @lru_cache(maxsize=1)
 def get_client() -> OpenAI:
+    timeout = settings.llm_timeout or (
+        OLLAMA_TIMEOUT_SECONDS if provider_name() == "Ollama (local)" else REQUEST_TIMEOUT_SECONDS)
     if settings.azure_endpoint:
         return AzureOpenAI(
             azure_endpoint=settings.azure_endpoint,
             api_key=settings.azure_api_key,
             api_version=settings.azure_api_version,
             max_retries=MAX_RETRIES,
+            timeout=timeout,
         )
     # Local servers such as Ollama ignore the key, but the client requires one.
     api_key = settings.openai_api_key or ("not-needed" if settings.openai_base_url else None)
-    return OpenAI(api_key=api_key, base_url=settings.openai_base_url, max_retries=MAX_RETRIES)
+    return OpenAI(api_key=api_key, base_url=settings.openai_base_url, max_retries=MAX_RETRIES,
+                  timeout=timeout)
 
 
 def provider_name() -> str:
@@ -166,19 +190,49 @@ def embed_query(conn, text: str) -> np.ndarray:
     return vectors[0]
 
 
-def chat(messages: list[dict], model: str | None = None, wait: bool = True, **options) -> tuple[str, dict]:
-    """`options` go to the API as they are, e.g. response_format={"type": "json_object"}.
-
-    wait=False is for calls the caller can do without: no quota waits, no retries and a short timeout."""
-    client = get_client() if wait else get_client().with_options(max_retries=0, timeout=NO_WAIT_TIMEOUT_SECONDS)
-    response = _within_quota(
-        chat_limiter, 1, "Chat",
-        lambda: client.chat.completions.create(
-            model=model or settings.chat_model, messages=messages, temperature=0, **options),
-        wait,
-    )
-    usage = {
+def _read_reply(response, model: str) -> tuple[str, dict]:
+    """The reply text ("" when there is none) and the token usage."""
+    # A safety block leaves content None, and some compatible servers send no choices at all.
+    choice = response.choices[0] if response.choices else None
+    content = getattr(getattr(choice, "message", None), "content", None) or ""
+    if not content.strip():
+        log.warning("Empty chat reply from %s (finish_reason=%s)", model, getattr(choice, "finish_reason", None))
+        content = ""
+    return content, {
         "prompt_tokens": _tokens(response.usage, "prompt_tokens"),
         "completion_tokens": _tokens(response.usage, "completion_tokens"),
     }
-    return response.choices[0].message.content, usage
+
+
+def chat(messages: list[dict], model: str | None = None, wait: bool = True, **options) -> tuple[str, dict]:
+    """`options` go to the API as they are, e.g. response_format={"type": "json_object"}.
+
+    wait=False is for calls the caller can do without: no quota waits, no retries and a short timeout.
+    CHAT_FALLBACK_MODEL steps in only for the default model, and never for wait=False."""
+    client = get_client() if wait else get_client().with_options(max_retries=0, timeout=NO_WAIT_TIMEOUT_SECONDS)
+    fallback = settings.chat_fallback_model if wait and not model else None
+    model = model or settings.chat_model
+
+    def create(name: str):
+        return client.chat.completions.create(model=name, messages=messages, temperature=0, **options)
+
+    error, text, usage = None, "", {}
+    try:
+        text, usage = _read_reply(_within_quota(chat_limiter, 1, "Chat", lambda: create(model), wait), model)
+    except FALLBACK_ERRORS as e:
+        if not fallback:
+            raise
+        error = e
+    if text or not fallback:
+        return text, usage
+
+    log.warning("Chat model %s failed (%s), trying fallback model %s", model, error or "empty reply", fallback)
+    try:
+        chat_limiter.acquire(1)
+        text, fallback_usage = _read_reply(create(fallback), fallback)
+    except Exception as e:
+        log.warning("Fallback model %s failed too: %s", fallback, e)
+        if error:
+            raise error
+        return "", usage
+    return text, {name: usage.get(name, 0) + tokens for name, tokens in fallback_usage.items()}
