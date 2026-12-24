@@ -1,9 +1,26 @@
+import hashlib
+import logging
+
 import psycopg
 from pgvector.psycopg import register_vector
 
 from app.chunking import rebuild_text, text_hash
 from app.config import settings
 from app.stemmer import stem_text
+
+log = logging.getLogger("uvicorn.error")
+
+RESET_COMMAND = 'docker compose exec db psql -U rag -d rag -c "DROP TABLE chunks, documents"'
+# How many chunks are looked up in the cache to work out which model embedded an unrecorded index.
+MODEL_SAMPLE_SIZE = 20
+
+# One row: the embedding model behind the indexed chunks. Separate from SCHEMA because it is checked first.
+INDEX_MODEL_TABLE = """
+CREATE TABLE IF NOT EXISTS index_model (
+    id     BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+    model  TEXT NOT NULL
+)
+"""
 
 # pgvector's HNSW index supports at most 2000 dimensions; above that we fall back to exact search,
 # which is fast enough for thousands of chunks.
@@ -134,13 +151,69 @@ def _add_text_hash(conn) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS documents_text_hash_idx ON documents (text_hash)")
 
 
+def check_index_model(recorded: str | None, configured: str, matching: list[str], has_chunks: bool) -> str | None:
+    """Raise if the indexed chunks came from another model than `configured`, else return a warning or None.
+
+    `matching` (only used without a record) lists the models whose cache entries cover the sampled chunks.
+    """
+    if not has_chunks or recorded == configured:
+        return None
+    if recorded is None:
+        if not matching:
+            return (f"Cannot tell which model embedded the indexed documents; assuming EMBEDDING_MODEL "
+                    f"'{configured}'. If that is wrong, search results will be meaningless.")
+        if configured in matching:
+            if len(matching) == 1:
+                return None
+            return (f"The embedding cache covers the indexed documents for several models ({', '.join(matching)}), "
+                    f"so it cannot prove which one made the stored vectors; assuming EMBEDDING_MODEL '{configured}'.")
+        recorded = "' or '".join(matching)
+    raise RuntimeError(
+        f"The indexed documents were embedded with '{recorded}' but EMBEDDING_MODEL is '{configured}'. "
+        "Vectors from different models cannot be compared (renaming an Azure deployment also triggers this check). "
+        f"Either set EMBEDDING_MODEL back to '{recorded}', or reset the index with `{RESET_COMMAND}` and "
+        "re-upload your documents. The reset removes all indexed documents."
+    )
+
+
+def _matching_models(conn) -> list[str]:
+    """Models whose cache key (app/llm._cache_key) for a sampled chunk is in embedding_cache."""
+    if conn.execute("SELECT to_regclass('embedding_cache')").fetchone()[0] is None:
+        return []
+    texts = [t for (t,) in conn.execute(
+        "SELECT search_text FROM chunks ORDER BY id LIMIT %s", (MODEL_SAMPLE_SIZE,)).fetchall()]
+    models = {m for (m,) in conn.execute("SELECT DISTINCT model FROM embedding_cache").fetchall()}
+    matching = []
+    for model in sorted(models | {settings.embedding_model}):
+        keys = [hashlib.sha256(f"{model}\n{t}".encode("utf-8")).hexdigest() for t in texts]
+        if conn.execute("SELECT 1 FROM embedding_cache WHERE text_hash = ANY(%s) LIMIT 1", (keys,)).fetchone():
+            matching.append(model)
+    return matching
+
+
+def _guard_embedding_model(conn) -> None:
+    conn.execute(INDEX_MODEL_TABLE)
+    row = conn.execute("SELECT model FROM index_model").fetchone()
+    recorded = row[0] if row else None
+    has_chunks = (conn.execute("SELECT to_regclass('chunks')").fetchone()[0] is not None
+                  and conn.execute("SELECT 1 FROM chunks LIMIT 1").fetchone() is not None)
+    matching = _matching_models(conn) if has_chunks and recorded is None else []
+    warning = check_index_model(recorded, settings.embedding_model, matching, has_chunks)
+    if warning:
+        log.warning(warning)
+    conn.execute(
+        "INSERT INTO index_model (model) VALUES (%s) ON CONFLICT (id) DO UPDATE SET model = EXCLUDED.model",
+        (settings.embedding_model,),
+    )
+
+
 def init_db() -> None:
     with psycopg.connect(settings.database_url, autocommit=True) as conn:
         missing = _missing_columns(conn)
         if missing:
             raise RuntimeError(
                 f"The database schema is out of date (missing {', '.join(missing)}). Reset it with "
-                "`docker compose exec db psql -U rag -d rag -c \"DROP TABLE chunks, documents\"` "
+                f"`{RESET_COMMAND}` "
                 "(cached embeddings are kept) and re-upload your documents."
             )
         existing = _existing_dim(conn)
@@ -150,6 +223,7 @@ def init_db() -> None:
                 f"{settings.embedding_dim}. Switching embedding models needs a fresh database: "
                 "run `docker compose down -v` and re-upload your documents."
             )
+        _guard_embedding_model(conn)
         _add_stems(conn)
         conn.execute(SCHEMA)
         _add_text_hash(conn)
