@@ -205,6 +205,11 @@ The assistant also runs inside [n8n](https://n8n.io/) workflows through a custom
   - **Contract intake form → checklist → Google Sheet:** an uploaded contract is indexed and its key terms are extracted into a row.
   - **Document indexed → audit → Slack + audit log:** every new contract is checked against the law the moment it lands, and violations go to `#legal-compliance` with their articles.
   - **Answer flagged → Slack triage:** any unanswered question, from any channel, reaches `#legal-triage` with the passages the assistant looked at.
+- **Safety net on the live instance** (set up when the workflows were imported):
+  - every Legal RAG workflow has **`Legal RAG: Workflow Error Catcher`** as its Error Workflow: an Error Trigger that writes the workflow, failed node, message and execution URL to an n8n data table (`Legal RAG errors`), so a failure is recorded even when nobody is watching;
+  - the **Q&A webhook requires Header Auth** (`X-Webhook-Key`), and stays unpublished until that credential exists; an open webhook would let anyone spend the LLM quota;
+  - Slack, SMTP, IMAP and Google Sheets nodes stay disabled or without credentials until the real accounts are connected, so a test run never posts or emails anyone.
+  - Before publishing, `python -m scripts.preflight_check` (see Development) confirms the API, the index and the webhook subscriptions are healthy.
 - **End-to-end test** (`n8n-nodes-legal-rag/test/e2e.test.mjs`, runs in CI): starts the real API on a throwaway database with a fake OpenAI-compatible server, then drives the compiled nodes against it. It covers trigger registration → upload → signed `document.indexed` → signature check (and rejection of a tampered body) → `answer.flagged` → Audit Contract catching the annex's 18 days of leave → deregistration.
 - **Deployment playbook:** [`docs/FDE_DEPLOYMENT_PLAYBOOK.md`](docs/FDE_DEPLOYMENT_PLAYBOOK.md) is how I'd run a 5-day customer rollout of this: security and data-hygiene gate, eval baseline, event-driven workflows with human review, compliance auditing, and handover, plus a decision matrix for node vs workflow vs API vs push back.
 
@@ -353,7 +358,7 @@ app/
   webhooks.py  Signed outbound webhooks: subscriptions, background delivery with retries, delivery log
   db.py        Schema (pgvector, full-text GIN index, webhook tables) and schema checks
   static/      Web UI (single page, no build step)
-scripts/       Bulk ingest, re-chunking, evaluation harness, data validation (+ data_checks.sql)
+scripts/       Bulk ingest, re-chunking, evaluation harness, data validation (+ data_checks.sql), preflight check
 eval/          Test set (testset.jsonl), harness runs (runs/), data-validation findings, original eval
 examples/demo/ Real answers from the final run (answers.json) and a script that reproduces them
 samples/       Two fictional job contracts and an annex to one of them
@@ -362,6 +367,7 @@ docs/          5-day deployment playbook
 n8n-nodes-legal-rag/  n8n community nodes (TypeScript), unit and end-to-end tests, example workflows
 deploy/n8n/    Self-hosted n8n (Docker Compose, Postgres 17)
 docker-compose.server.yml  Server override: private database, restart policy, shared proxy network
+Makefile       make test / up / preflight / check
 .github/       CI (Python tests, n8n node lint/build/test) and npm publishing for the node
 ```
 
