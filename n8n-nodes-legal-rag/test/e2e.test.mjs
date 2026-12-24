@@ -140,6 +140,8 @@ async function startApi(databaseUrl, llmUrl) {
 	const env = {
 		...process.env,
 		DATABASE_URL: databaseUrl,
+		// The fake n8n listens on loopback, which the webhook guard refuses unless listed.
+		WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
 		OPENAI_BASE_URL: llmUrl,
 		OPENAI_API_KEY: 'fake',
 		AZURE_OPENAI_ENDPOINT: '',
