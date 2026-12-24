@@ -11,12 +11,18 @@ Deliveries run on a small thread pool, so the request that caused the event neve
 subscriber. A delivery is tried up to 4 times (3 retries, 1 s, 2 s and 4 s apart) on network errors,
 5xx, 408 and 429; other 4xx answers are final. Every attempt updates its row in webhook_deliveries,
 and deliveries still pending when the API stopped are resumed when it starts again.
+
+Subscribers choose the URL, so it must not reach internal services: hosts outside
+WEBHOOK_ALLOWED_HOSTS may only resolve to public addresses. That is checked at registration and again
+on every attempt, which then connects to the checked address. Response bodies are never read.
 """
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import secrets
+import socket
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +35,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from app import db
+from app.config import settings
 
 log = logging.getLogger("uvicorn.error")
 
@@ -37,6 +44,7 @@ TEST_EVENT = "webhook.test"
 ATTEMPTS = 4
 BACKOFF_SECONDS = 1.0
 TIMEOUT_SECONDS = 10.0
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="webhook")
 
@@ -80,12 +88,68 @@ def emit(conn, event: Event, data: dict) -> list[str]:
     return ids
 
 
-def _post(url: str, body: bytes, headers: dict) -> tuple[int | None, str | None]:
+class BlockedURL(Exception):
+    """The webhook policy refuses this URL; trying again cannot help."""
+
+
+def _check_address(address: str, listed: bool) -> None:
+    ip = ipaddress.ip_address(address)
+    if ip.version == 6:  # judge the IPv4 address that the packets would really go to
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        elif ip in NAT64:
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        raise BlockedURL("Webhook host resolves to a link-local, multicast or unspecified address, "
+                         "which is refused even for hosts in WEBHOOK_ALLOWED_HOSTS")
+    # is_global alone lets a few reserved and site-local IPv6 ranges through.
+    if not listed and (not ip.is_global or ip.is_reserved or (ip.version == 6 and ip.is_site_local)):
+        raise BlockedURL("Webhook host resolves to a non-public address; if it is trusted, "
+                         "add the host to WEBHOOK_ALLOWED_HOSTS")
+
+
+def _resolve(url: str) -> tuple[httpx.URL, list[str]]:
+    """The parsed URL and the addresses of its host, all allowed by the policy. Raises BlockedURL
+    when it is refused and OSError when the name does not resolve."""
     try:
-        response = httpx.post(url, content=body, headers=headers, timeout=TIMEOUT_SECONDS)
-    except httpx.HTTPError as e:
-        return None, f"{type(e).__name__}: {e}"[:500]
-    return response.status_code, None if response.is_success else response.text[:500]
+        target = httpx.URL(url)
+        host = target.raw_host.decode("ascii")
+        if target.userinfo:
+            raise BlockedURL("Webhook URL must not contain a user name or password")
+        if not host or (target.port or 0) > 65535:
+            raise BlockedURL("Webhook URL is not valid")
+        found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (httpx.InvalidURL, UnicodeError):  # UnicodeError: a host name DNS cannot represent
+        raise BlockedURL("Webhook URL is not valid") from None
+    addresses = list(dict.fromkeys(info[4][0] for info in found))
+    for address in addresses:
+        _check_address(address, listed=host.lower() in settings.webhook_allowed_hosts)
+    return target, addresses
+
+
+def _post(url: str, body: bytes, headers: dict) -> tuple[int | None, str | None]:
+    """One attempt: (status code, error). Raises BlockedURL when the policy refuses the URL."""
+    try:
+        target, addresses = _resolve(url)
+    except OSError as e:
+        return None, f"DNS lookup failed: {e}"[:500]
+    headers = {**headers, "Host": target.netloc.decode("ascii")}
+    extensions = {"sni_hostname": target.raw_host.decode("ascii")}  # also the name the certificate must match
+    error = None
+    # trust_env=False ignores proxy variables; create_ssl_context() still honours SSL_CERT_FILE.
+    with httpx.Client(trust_env=False, verify=httpx.create_ssl_context(), follow_redirects=False,
+                      timeout=TIMEOUT_SECONDS) as client:
+        for address in addresses:
+            try:
+                with client.stream("POST", target.copy_with(host=address), content=body, headers=headers,
+                                   extensions=extensions) as response:
+                    code = response.status_code
+                    return code, None if response.is_success else f"HTTP {code}"
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:  # nothing was sent: try the next address
+                error = f"{type(e).__name__}: {e}"[:500]
+            except httpx.HTTPError as e:
+                return None, type(e).__name__  # protocol error messages can quote the response
+    return None, error
 
 
 def _retryable(code: int | None) -> bool:
@@ -110,9 +174,13 @@ def deliver(delivery_id: str, attempts: int = ATTEMPTS) -> dict:
             "X-Legal-RAG-Signature": sign(secret, body),
         }
         for attempt in range(1, attempts + 1):
-            code, error = _post(url, body, headers)
+            try:
+                code, error = _post(url, body, headers)
+                retry = attempt < attempts and _retryable(code)
+            except BlockedURL as e:
+                code, error, retry = None, str(e), False
             ok = code is not None and 200 <= code < 300
-            status = "delivered" if ok else "pending" if attempt < attempts and _retryable(code) else "failed"
+            status = "delivered" if ok else "pending" if retry else "failed"
             state = conn.execute(
                 "UPDATE webhook_deliveries SET attempts = attempts + 1, status = %s, response_code = %s, error = %s, "
                 "updated_at = now() WHERE id = %s "
@@ -136,7 +204,10 @@ def resume_pending() -> None:
 
 def _delivery(row) -> dict:
     keys = ("id", "event", "status", "attempts", "response_code", "error", "created_at", "updated_at")
-    return dict(zip(keys, (str(row[0]), *row[1:])))
+    delivery = dict(zip(keys, (str(row[0]), *row[1:])))
+    if delivery["error"] and delivery["response_code"]:  # rows from older versions hold response text here
+        delivery["error"] = f"HTTP {delivery['response_code']}"
+    return delivery
 
 
 # ---------------------------------------------------------------------------------------------
@@ -154,6 +225,12 @@ class WebhookRequest(BaseModel):
 
 @router.post("", status_code=201)
 def create_webhook(request: WebhookRequest):
+    try:
+        _resolve(request.url)
+    except BlockedURL as e:
+        raise HTTPException(422, str(e))
+    except OSError:
+        pass  # the receiver may not be running yet; every delivery checks again
     secret = request.secret or secrets.token_hex(32)
     events = list(dict.fromkeys(request.events))
     with db.connect() as conn:
