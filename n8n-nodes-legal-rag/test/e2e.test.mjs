@@ -321,6 +321,7 @@ describe('Legal RAG nodes against the live API', { skip, timeout: 120_000 }, () 
 			filename: 'aneks_ugovora_ana_jovic.txt',
 			chunk_count: uploaded.chunks,
 			language_script: 'latin',
+			pages_without_text: [],
 		});
 
 		// A body changed in transit, or a delivery signed with another secret, is rejected with 401.
@@ -354,6 +355,7 @@ describe('Legal RAG nodes against the live API', { skip, timeout: 120_000 }, () 
 		const [audit] = await run({ resource: 'document', operation: 'audit', documentId });
 		assert.equal(audit.has_violations, true);
 		assert.equal(audit.violations_count, 1);
+		assert.equal(audit.truncated, false);
 		const [violation] = audit.violations;
 		assert.equal(violation.code, 'conflicts_with_law');
 		assert.equal(violation.field, 'annual_leave_days');

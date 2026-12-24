@@ -34,6 +34,13 @@ test('simplifyAnswer without citations counts as not answered', () => {
 	assert.equal(simplifyAnswer('Q?', { ...response, answer: 'I could not find it.' }).answered, false);
 });
 
+test('simplifyAnswer passes on what the grounding check removed and whether it ran', () => {
+	const checked = simplifyAnswer('Q?', { ...response, unsupported_claims: ['Rok je 99 dana [1].'], grounding_verified: false });
+	assert.deepEqual([checked.unsupportedClaims, checked.groundingVerified], [['Rok je 99 dana [1].'], false]);
+	const older = simplifyAnswer('Q?', response);
+	assert.deepEqual([older.unsupportedClaims, older.groundingVerified], [[], null]);
+});
+
 test('formatCitations makes one line per passage and truncates', () => {
 	const text = formatCitations([{ n: 1, source: 'a.pdf', text: 'x'.repeat(10) + '\n  y' }], 5);
 	assert.equal(text, '[1] a.pdf: xxxxx…');
@@ -44,14 +51,15 @@ test('duplicateDocumentId parses the 409 message', () => {
 	assert.equal(duplicateDocumentId('Something else'), null);
 });
 
-test('shapeAudit puts the verdict and violation count first', () => {
+test('shapeAudit puts the verdict first and keeps the truncated warning', () => {
 	const violation = { code: 'conflicts_with_law', field: 'annual_leave_days', actual_value: 18 };
-	const audit = { document_id: 4, filename: 'aneks.txt', extracted: { document_type: 'annex' }, violations: [violation], has_violations: true };
+	const audit = { document_id: 4, filename: 'aneks.txt', extracted: { document_type: 'annex' }, violations: [violation], has_violations: true, truncated: true };
 	assert.deepEqual(shapeAudit(audit), {
 		document_id: 4,
 		filename: 'aneks.txt',
 		has_violations: true,
 		violations_count: 1,
+		truncated: true,
 		violations: [violation],
 		extracted: { document_type: 'annex' },
 	});

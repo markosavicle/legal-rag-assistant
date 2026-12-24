@@ -74,6 +74,7 @@
   .turn .a { white-space: normal; }
   .turn .a p { margin: 0 0 8px; }
   .cite { border: 0; background: var(--accent-soft); color: var(--accent); border-radius: 5px; padding: 0 5px; font-size: 12px; font-weight: 700; cursor: pointer; vertical-align: 1px; }
+  .removed { font-size: 13px; color: var(--muted); }
   .stats { font-size: 12px; color: var(--muted); margin-top: 6px; }
   details { margin-top: 10px; }
   summary { cursor: pointer; font-size: 13px; color: var(--muted); }
@@ -144,9 +145,12 @@ function escapeHtml(text) {
 function storedKey() { try { return localStorage.getItem("apiKey") || ""; } catch { return ""; } }
 
 async function api(path, options = {}, retried = false) {
-  const headers = { ...(options.headers || {}), ...(storedKey() ? { "X-API-Key": storedKey() } : {}) };
+  const sent = storedKey();
+  const headers = { ...(options.headers || {}), ...(sent ? { "X-API-Key": sent } : {}) };
   const response = await fetch(path, { ...options, headers });
   if (response.status === 401 && !retried) {
+    // Page load sends several requests at once: if another one has asked already, use its key.
+    if (storedKey() !== sent) return api(path, options, true);
     const key = prompt("This server needs an API key:");
     if (key) {
       try { localStorage.setItem("apiKey", key.trim()); } catch {}
@@ -251,6 +255,9 @@ async function uploadFiles(files) {
       const result = await api("/documents", { method: "POST", body: form });
       status.className = "st-ok";
       status.textContent = `${result.chunks} chunks · ${result.embeddings_cached} cached`;
+      if (result.pages_without_text.length) {
+        item.insertAdjacentHTML("afterend", `<li class="st-err">Not searchable, no text found (scanned?): page ${result.pages_without_text.join(", ")}</li>`);
+      }
     } catch (error) {
       status.className = "st-err";
       status.textContent = "Failed";
@@ -339,7 +346,9 @@ async function ask() {
     turn.innerHTML = `
       <div class="q">${escapeHtml(question)}</div>
       <div class="a">${renderAnswer(result.answer, turnId)}</div>
-      <div class="stats">${modeLabel} search${scopeLabel} · ${result.sources.length} sources · search ${(result.retrieval_ms / 1000).toFixed(1)} s + answer ${(result.generation_ms / 1000).toFixed(1)} s${tokens ? ` · ${tokens} tokens` : ""}</div>
+      ${result.unsupported_claims.length ? `<div class="removed">Removed from the answer, because the sources do not support it or it depends on such a claim:<ul>${result.unsupported_claims.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>` : ""}
+      ${result.grounding_verified === false ? `<div class="removed">The check against the sources could not be completed, so this answer may contain unsupported claims.</div>` : ""}
+      <div class="stats">${modeLabel} search${scopeLabel} · ${result.sources.length} sources · search ${(result.retrieval_ms / 1000).toFixed(1)} s${result.rerank_ms ? ` + rerank ${(result.rerank_ms / 1000).toFixed(1)} s` : ""} + answer ${(result.generation_ms / 1000).toFixed(1)} s${tokens ? ` · ${tokens} tokens` : ""}</div>
       ${result.sources.length ? `<details><summary>Show the ${result.sources.length} source passages</summary><div class="sources">${renderSources(result.sources, turnId, askedMode)}</div></details>` : ""}`;
     $("#question").value = "";
   } catch (error) {

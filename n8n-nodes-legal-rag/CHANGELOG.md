@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Question → Ask** returns `unsupportedClaims` (claims the API removed because the passages do not support them) and `groundingVerified`: true when every claim was checked, false when the check failed and the answer may contain unsupported claims, null when no check was made. The check is on when the API runs with `GROUNDING_CHECK=true`.
+- **Document → Audit Contract** returns `truncated`: true when the contract was too long to send whole, so a "missing field" finding may be in the unread part.
+- Upload output and the `document.indexed` event include `pages_without_text`: PDF pages with no extractable text (usually scans), which are not searchable.
+
 ## 0.2.0
 
 - **Legal RAG Trigger** (new node): starts a workflow on `document.indexed`, `document.deleted` or `answer.flagged`. Registers its webhook with the API on activation and removes it on deactivation; replaces a registration whose secret was lost; checks every delivery's HMAC-SHA256 `X-Legal-RAG-Signature` against the raw body and answers 401 to anything unsigned or tampered with.

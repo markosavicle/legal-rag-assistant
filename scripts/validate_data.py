@@ -24,6 +24,7 @@ from pathlib import Path
 from app import db
 from app.compliance import DATE_FIELDS, check
 from app.config import settings
+from app.search import CHUNK_HEADING
 from app.stemmer import stem_text
 from app.text import for_search
 
@@ -110,7 +111,7 @@ def document_type(text: str) -> str:
         return "annex"
     if head.startswith("UGOVOR O RADU"):
         return "contract"
-    return "law" if len(re.findall(r"^Član \d+", text, re.MULTILINE)) >= 20 else "other"
+    return "law" if len(re.findall(r"^Č(?:lan|LAN|[lL]\.) \d+", text, re.MULTILINE)) >= 20 else "other"
 
 
 def parse_date(groups) -> date | None:
@@ -191,17 +192,14 @@ def cross_document_findings(docs: list[dict]) -> list[Finding]:
     return out
 
 
-_ARTICLE = re.compile(r"^Član (\d+)([a-z]?)\.?\s*(\(nastavak\))?", re.MULTILINE)
-
-
 def article_findings(filename: str, chunk_texts: list[str]) -> list[Finding]:
     """A law is numbered 1..N. A missing number means text was lost in extraction; a number that
     starts two chunks (other than continuations) means an article was stored twice."""
     starts = []
     for text in chunk_texts:
-        m = _ARTICLE.match(for_search(text))
-        if m and not m.group(3):
-            starts.append(f"{m.group(1)}{m.group(2)}")
+        m = CHUNK_HEADING.match(for_search(text).lower())
+        if m and not m.group(2):
+            starts.append(m.group(1))
     numbers = {int(re.match(r"\d+", s).group(0)) for s in starts}
     out = []
     if numbers:

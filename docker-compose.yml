@@ -6,7 +6,9 @@ services:
       POSTGRES_PASSWORD: rag
       POSTGRES_DB: rag
     ports:
-      - "5432:5432"
+      # Loopback only: the credentials are public defaults, so the network must not reach the database.
+      # From another machine, use an SSH tunnel: ssh -L 5432:localhost:5432 <this host>
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

@@ -4,6 +4,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from app import db
 from app.config import settings
 from scripts.validate_data import (
     SQL_FILE, article_findings, contract_findings, cross_document_findings, document_type, extract_fields,
@@ -96,17 +97,18 @@ def test_article_gaps_and_repeats():
     assert found[0].message.endswith(": 3") and found[1].message.endswith(": 2")
 
 
+def test_every_heading_form_counts_as_an_article():
+    chunks = ["Član 1.\nTekst.", "Čl. 2\nTekst.", "Čl. 2 (nastavak)\nTekst.", "ČLAN 3\nTekst.", "Чл. 4\nТекст.", "Član 5. Naslov\nTekst."]
+    assert article_findings("zakon.pdf", chunks) == []
+    assert document_type("Čl. 1\ntekst\nČLAN 2\ntekst\n" * 10) == "law"
+
+
 # --- SQL checks against a real database, on rows inserted in a rolled-back transaction ---------
 
 
 @pytest.fixture
-def conn():
-    try:
-        connection = psycopg.connect(settings.database_url, connect_timeout=2)
-    except psycopg.OperationalError:
-        pytest.skip("database not available")
-    if connection.execute("SELECT to_regclass('chunks')").fetchone()[0] is None:
-        pytest.skip("schema not created")
+def conn(database):
+    connection = psycopg.connect(db.settings.database_url)  # the test database, never the live one
     yield connection
     connection.rollback()
     connection.close()

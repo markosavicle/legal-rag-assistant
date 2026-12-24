@@ -6,6 +6,7 @@ import json
 import queue
 import threading
 import time
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -73,6 +74,7 @@ def client(database, monkeypatch):
     monkeypatch.setattr(llm, "embed_texts", fake_embed)
     monkeypatch.setattr(llm, "chat", fake_chat)
     monkeypatch.setattr(webhooks, "BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(webhooks, "settings", replace(settings, webhook_allowed_hosts=frozenset({"n8n", "127.0.0.1"})))
     with TestClient(main.app) as c:
         yield c
 
@@ -123,7 +125,7 @@ def test_events_from_upload_ask_and_delete_are_signed_and_delivered(client, rece
     document_id = uploaded.json()["document_id"]
     _, indexed = receiver.next("document.indexed")
     assert indexed["data"] == {"document_id": document_id, "filename": ANNEX.name, "chunk_count": uploaded.json()["chunks"],
-                               "language_script": "latin"}
+                               "language_script": "latin", "pages_without_text": []}
 
     answer = client.post("/ask", json={"question": "Kolika je stopa PDV-a?", "documents": [document_id]}).json()
     assert answer["answered"] is False

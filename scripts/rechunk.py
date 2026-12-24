@@ -17,6 +17,7 @@ from app.chunking import chunk_document, overlap, rebuild_text  # noqa: F401 (ov
 from app.config import settings
 from app.stemmer import stem_text
 from app.text import for_search
+from app.transitional import store_transitional_start
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -57,6 +58,7 @@ def main() -> None:
                     [(document_id, i, page, c.text, s, stem_text(s), emb)
                      for i, (c, page, s, emb) in enumerate(zip(new, new_pages, search_texts, embeddings))],
                 )
+            store_transitional_start(conn, document_id, [c.text for c in new])
         print(f"Re-indexed: {stats.computed} embedded, {stats.cached} from cache")
 
 
