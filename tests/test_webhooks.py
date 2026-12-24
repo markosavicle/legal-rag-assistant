@@ -6,6 +6,7 @@ import json
 import queue
 import threading
 import time
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -73,6 +74,7 @@ def client(database, monkeypatch):
     monkeypatch.setattr(llm, "embed_texts", fake_embed)
     monkeypatch.setattr(llm, "chat", fake_chat)
     monkeypatch.setattr(webhooks, "BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(webhooks, "settings", replace(settings, webhook_allowed_hosts=frozenset({"n8n", "127.0.0.1"})))
     with TestClient(main.app) as c:
         yield c
 

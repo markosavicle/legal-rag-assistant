@@ -37,5 +37,9 @@ class Settings:
     # Leave empty for local use; set it before exposing the API to n8n or anything on a network.
     api_key: str | None = field(default_factory=lambda: _env("API_KEY"))
 
+    # Webhook hosts that may resolve to private addresses (app/webhooks.py); others must be public.
+    webhook_allowed_hosts: frozenset[str] = field(default_factory=lambda: frozenset(
+        h.strip().lower() for h in _env("WEBHOOK_ALLOWED_HOSTS", "n8n").split(",") if h.strip()))
+
 
 settings = Settings()
