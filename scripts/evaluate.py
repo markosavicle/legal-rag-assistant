@@ -11,7 +11,8 @@ Reports Hit@k (did any of the top k chunks contain the answer?) and MRR
 
 Usage: python -m scripts.evaluate eval/questions.jsonl --k 5 [--rerank]
 
---rerank adds a row per mode with LLM reranking (app/rerank.py), at one chat call per question and mode.
+--rerank adds a row per mode with LLM reranking of RERANK_CANDIDATES passages (app/rerank.py),
+whatever RERANK says, at one chat call per question and mode.
 """
 import argparse
 import json
@@ -76,7 +77,7 @@ def main() -> None:
         rows = [(mode, False) for mode in MODES] + [(mode, True) for mode in MODES if args.rerank]
         for mode, reranked in rows:
             label = f"{mode}+rr" if reranked else mode
-            fetch = max(args.k, settings.rerank_candidates or 30) if reranked else args.k
+            fetch = max(args.k, settings.rerank_candidates) if reranked else args.k
             hits_at_k, reciprocal_ranks = 0, 0.0
             started = time.perf_counter()
             try:

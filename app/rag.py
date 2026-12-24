@@ -1,9 +1,9 @@
 import re
 import time
 
-from app import llm, rerank
-from app.config import settings
+from app import llm
 from app.search import Hit, search
+from app.rerank import candidate_count, rerank
 from app.text import to_latin
 
 SYSTEM_PROMPT = """You are an assistant for questions about legal documents.
@@ -138,16 +138,15 @@ def build_messages(question: str, hits: list[Hit]) -> list[dict]:
 def answer(conn, question: str, k: int, mode: str = "vector", documents: list[int] | None = None) -> dict:
     started = time.perf_counter()
     query_embedding = llm.embed_query(conn, question) if mode != "keyword" else None
-    hits = search(conn, question, query_embedding, max(k, settings.rerank_candidates), mode, documents)
+    hits = search(conn, question, query_embedding, candidate_count(k), mode, documents)
     retrieved = time.perf_counter()
-    hits, rerank_usage = rerank.rerank(question, hits, k)
+    hits, rerank_usage = rerank(question, hits, k)
     reranked = time.perf_counter()
 
     if not hits:
         text, usage = "I could not find anything relevant in the uploaded documents.", {}
     else:
         text, usage = llm.chat(build_messages(question, hits))
-        usage = {name: n + rerank_usage.get(name, 0) for name, n in usage.items()}
         text = match_script(question, text)
     text = localize_refusal(question, text)
     finished = time.perf_counter()
@@ -161,7 +160,7 @@ def answer(conn, question: str, k: int, mode: str = "vector", documents: list[in
             {"n": i, "source": format_source(h), "chunk_id": h.chunk_id, "score": round(h.score, 4), "text": h.content}
             for i, h in enumerate(hits, start=1)
         ],
-        "usage": usage,
+        "usage": {name: usage.get(name, 0) + rerank_usage.get(name, 0) for name in usage | rerank_usage},
         "latency_ms": round((finished - started) * 1000),
         "retrieval_ms": round((retrieved - started) * 1000),
         "rerank_ms": round((reranked - retrieved) * 1000),

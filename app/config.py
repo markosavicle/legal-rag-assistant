@@ -30,8 +30,12 @@ class Settings:
     chunk_size: int = field(default_factory=lambda: int(_env("CHUNK_SIZE", "800")))
     chunk_overlap: int = field(default_factory=lambda: int(_env("CHUNK_OVERLAP", "150")))
     top_k: int = field(default_factory=lambda: int(_env("TOP_K", "5")))
-    # Passages retrieved for the LLM reranker (app/rerank.py), which keeps the best k (0 = off).
-    rerank_candidates: int = field(default_factory=lambda: int(_env("RERANK_CANDIDATES", "0")))
+    # Let the chat model reorder the retrieved passages (app/rerank.py), at one extra chat call per question.
+    # RERANK_CANDIDATES alone used to be the switch, so without RERANK a count above 0 still turns it on.
+    rerank: bool = field(default_factory=lambda: _env(
+        "RERANK", str(int(_env("RERANK_CANDIDATES", "0")) > 0)).lower() in ("true", "1", "yes"))
+    # Passages retrieved for the model to choose from. 0 used to mean off; now it means the default.
+    rerank_candidates: int = field(default_factory=lambda: int(_env("RERANK_CANDIDATES", "0")) or 30)
 
     # When set, every API call must send it in the X-API-Key header (the web page asks for it once).
     # Leave empty for local use; set it before exposing the API to n8n or anything on a network.

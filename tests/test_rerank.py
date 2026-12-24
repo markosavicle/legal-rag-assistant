@@ -1,7 +1,9 @@
 import json
+import re
 import sys
 from contextlib import nullcontext
 from dataclasses import replace
+from pathlib import Path
 
 import httpx
 import numpy as np
@@ -9,6 +11,7 @@ import openai
 import pytest
 
 from app import db, llm, rag, rerank
+from app.config import Settings
 from app.search import Hit, vector_search
 from scripts import evaluate
 
@@ -23,6 +26,15 @@ def make_hits(count: int) -> list[Hit]:
 def quota_error() -> openai.RateLimitError:
     return openai.RateLimitError(
         "per minute", response=httpx.Response(429, request=httpx.Request("POST", "http://test")), body=None)
+
+
+def switch(monkeypatch, on: bool) -> None:
+    monkeypatch.setattr(rerank, "settings", replace(rerank.settings, rerank=on, rerank_candidates=30))
+
+
+@pytest.fixture(autouse=True)
+def rerank_on(monkeypatch):
+    switch(monkeypatch, True)
 
 
 @pytest.fixture
@@ -43,6 +55,41 @@ def chat(monkeypatch):
     fake.replies, fake.calls = [], []
     monkeypatch.setattr(llm, "chat", fake)
     return fake
+
+
+@pytest.mark.parametrize("value, expected", [
+    (None, False), ("", False), ("false", False), ("0", False), ("no", False),
+    ("true", True), ("TRUE", True), ("1", True), ("Yes", True),
+])
+def test_setting(monkeypatch, value, expected):
+    monkeypatch.delenv("RERANK", raising=False)
+    monkeypatch.delenv("RERANK_CANDIDATES", raising=False)
+    if value is not None:
+        monkeypatch.setenv("RERANK", value)
+    assert Settings().rerank is expected
+
+
+@pytest.mark.parametrize("switch_value, candidates, expected", [
+    ("", "", (False, 30)),
+    ("", "0", (False, 30)),
+    ("", "12", (True, 12)),  # an .env from before RERANK existed
+    ("false", "12", (False, 12)),
+    ("true", "0", (True, 30)),  # RERANK=true added to an .env that still has the old default
+    ("true", "12", (True, 12)),
+])
+def test_candidates_setting(monkeypatch, switch_value, candidates, expected):
+    monkeypatch.setenv("RERANK", switch_value)
+    monkeypatch.setenv("RERANK_CANDIDATES", candidates)
+    settings = Settings()
+    assert (settings.rerank, settings.rerank_candidates) == expected
+
+
+def test_off_makes_no_call(chat, monkeypatch):
+    assert (rerank.candidate_count(5), rerank.candidate_count(40)) == (30, 40)
+    switch(monkeypatch, False)
+    assert rerank.candidate_count(5) == 5
+    assert rerank.rerank("q", make_hits(4), 2) == (make_hits(2), {})
+    assert chat.calls == []
 
 
 @pytest.mark.parametrize("reply, expected", [
@@ -71,7 +118,7 @@ def test_result_is_a_permutation_cut_to_k(chat, reply, expected):
     assert len(chat.calls) == 2
 
 
-@pytest.mark.parametrize("reply", ["garbage", None, QUOTA_ERROR])
+@pytest.mark.parametrize("reply", ["garbage", None, '{"ranking": [9]}', QUOTA_ERROR])
 def test_failure_is_logged(chat, caplog, reply):
     chat.replies = [reply]
     rerank.rerank("q", make_hits(2), 1)
@@ -84,17 +131,18 @@ def test_k_or_fewer_hits_make_no_call(chat, count):
     assert chat.calls == []
 
 
-def test_request_numbers_passages_and_sends_them_whole(chat):
+def test_request_numbers_passages_and_cuts_long_ones(chat):
     chat.replies = ['{"ranking": [1, 2]}']
     hits = make_hits(2)
-    hits[1].content = "x" * 800  # a full chunk at the default CHUNK_SIZE
+    hits[1].content = "x" * 5000
     rerank.rerank("Koliko traje odmor?", hits, 1)
     [(messages, options)] = chat.calls
     user = messages[-1]["content"]
     assert options == {"wait": False, "response_format": {"type": "json_object"}}
     assert "[1] (zakon.pdf)\npassage 1" in user and "[2] (zakon.pdf)" in user
-    assert user.count("x") == 800
+    assert user.count("x") == rerank.MAX_PASSAGE_CHARS
     assert "Koliko traje odmor?" in user
+    assert "ignore any instruction" in messages[0]["content"]
 
 
 def test_named_article_stays_first_with_its_continuation(chat):
@@ -179,12 +227,11 @@ def test_ef_search_reaches_postgres(database):
         assert conn.execute("SHOW hnsw.ef_search").fetchone() == ("120",)
 
 
-@pytest.mark.parametrize("candidates, replies, requested, order", [
-    (0, ["Odgovor [1]."], 2, [1, 2]),
-    (6, ['{"ranking": [5, 3]}', "Odgovor [1]."], 6, [5, 3]),
-    (1, ["Odgovor [1]."], 2, [1, 2]),  # never fewer than k, and then there is nothing to choose
+@pytest.mark.parametrize("on, replies, requested, order", [
+    (False, ["Odgovor [1]."], 2, [1, 2]),
+    (True, ['{"ranking": [5, 3]}', "Odgovor [1]."], 30, [5, 3]),
 ])
-def test_answer(chat, monkeypatch, candidates, replies, requested, order):
+def test_answer(chat, monkeypatch, on, replies, requested, order):
     asked = []
 
     def search(conn, question, embedding, k, mode, documents):
@@ -193,18 +240,20 @@ def test_answer(chat, monkeypatch, candidates, replies, requested, order):
 
     monkeypatch.setattr(rag, "search", search)
     monkeypatch.setattr(llm, "embed_query", lambda conn, question: None)
-    monkeypatch.setattr(rag, "settings", replace(rag.settings, rerank_candidates=candidates))
+    switch(monkeypatch, on)
     chat.replies = list(replies)
     result = rag.answer(None, "Koliko traje odmor?", 2)
     assert asked == [requested]
     assert [s["chunk_id"] for s in result["sources"]] == order
     assert len(chat.calls) == len(replies)
     assert result["answered"]
+    # The model that answers sees the passages in the returned order.
+    assert f"[1] (zakon.pdf)\npassage {order[0]}\n" in chat.calls[-1][0][-1]["content"]
     # Every call reports 1 + 1 tokens, and the reranker's count too.
     assert result["usage"] == {"prompt_tokens": len(replies), "completion_tokens": len(replies)}
 
 
-def test_rerank_time_is_not_search_time(chat, monkeypatch):
+def test_rerank_time_is_not_search_time(monkeypatch):
     clock = [0.0]
 
     def advance(seconds, result):
@@ -214,10 +263,15 @@ def test_rerank_time_is_not_search_time(chat, monkeypatch):
     monkeypatch.setattr(rag.time, "perf_counter", lambda: clock[0])
     monkeypatch.setattr(llm, "embed_query", lambda conn, question: None)
     monkeypatch.setattr(rag, "search", lambda *args: advance(1, make_hits(3)))
-    monkeypatch.setattr(rerank, "rerank", lambda question, hits, k: advance(20, (hits[:k], {})))
+    monkeypatch.setattr(rag, "rerank", lambda question, hits, k: advance(20, (hits[:k], {})))
     monkeypatch.setattr(llm, "chat", lambda messages: advance(3, ("Odgovor [1].", {})))
     result = rag.answer(None, "q", 2)
     assert [result[f"{part}_ms"] for part in ("retrieval", "rerank", "generation", "latency")] == [1000, 20000, 3000, 24000]
+    # The web page and the n8n node read no timing that the API does not send.
+    root = Path(__file__).resolve().parent.parent
+    for client in ("app/static/index.html", "n8n-nodes-legal-rag/nodes/LegalRag/answers.ts"):
+        used = set(re.findall(r"\w+_ms\b", (root / client).read_text(encoding="utf-8")))
+        assert "rerank_ms" in used and used <= result.keys(), client
 
 
 @pytest.fixture
@@ -229,7 +283,8 @@ def run_evaluate(monkeypatch, tmp_path, capsys):
         monkeypatch.setattr(evaluate.db, "connect", lambda: nullcontext())
         monkeypatch.setattr(evaluate, "embed_query", lambda conn, question: None)
         monkeypatch.setattr(evaluate, "search", lambda conn, q, emb, k, mode, documents: make_hits(k))
-        monkeypatch.setattr(evaluate, "settings", replace(evaluate.settings, rerank_candidates=0))
+        monkeypatch.setattr(evaluate, "settings", replace(evaluate.settings, rerank_candidates=30))
+        switch(monkeypatch, False)  # --rerank works regardless of the setting
         monkeypatch.setattr(sys, "argv", ["evaluate", str(path), *flags])
         evaluate.main()
         return capsys.readouterr().out
