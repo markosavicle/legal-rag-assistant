@@ -40,6 +40,21 @@ REFUSAL = re.compile(
     r"|(none of the|no) (passage|document|article)s? (gives?|mentions?|contains?|states?|specif)"
 )
 
+# Conditional clauses say when a rule applies ("if the contract names no term, it is 15 days"), not
+# that the answer is missing. Matched on the same folded text. Anything unclear is left in place.
+_CLAUSE = r"(?:[^,.!?;:\[\]]|\[[\d, ]+\]|(?<=\d)[.,](?=\d))*"
+# At the start of a sentence, up to its comma, with a main clause after it.
+# shortcut: a missing comma before a later one is not detected; that needs a parser.
+_LEADING_CONDITION = re.compile(
+    r"(^[-*• ]*|[.!?] (?:\[[\d, ]+\] )*[-*• ]*)(?:ako|ukoliko|kada|if|unless|when)\b"
+    + _CLAUSE + r",(?= (?!(?:a|ali|dok|but) )[a-z])"
+)
+# At the end of a sentence or before its citation. English needs no comma.
+_TRAILING_CONDITION = re.compile(
+    r"(?:, (?:ako|ukoliko|if|unless)|(?<![.!?\]]) (?:if|unless))\b"
+    r"(?:[^,.!?;:\[]|(?<=\d)[.,](?=\d))*(?=$|[.!?](?: |$)| ?\[)"
+)
+
 
 # The prompt asks for refusals in the question's language, but small models often fall back to
 # English ("Could not find the answer in the documents.") for a Serbian question. A refusal carries
@@ -101,7 +116,8 @@ def cited_numbers(answer: str) -> set[int]:
 
 
 def is_refusal(answer: str) -> bool:
-    return bool(REFUSAL.search(" ".join(to_latin(answer).lower().split()).translate(_FOLD)))
+    text = " ".join(to_latin(answer).lower().split()).translate(_FOLD)
+    return bool(REFUSAL.search(_TRAILING_CONDITION.sub("", _LEADING_CONDITION.sub(r"\1", text))))
 
 
 def answer_status(answer: str, source_count: int) -> tuple[bool, list[int]]:
