@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from app.stemmer import stem
 from app.text import for_search
+from app.transitional import asks_about_transitional
 
 # Reciprocal Rank Fusion constant from the original paper (Cormack et al., 2009).
 RRF_K = 60
@@ -22,9 +23,11 @@ class Hit:
     chunk_index: int
     content: str
     score: float
+    transitional: bool = False  # an amending law's own article, not a rule of the law it amends
 
 
-_SELECT = "SELECT c.id, d.filename, c.page, c.chunk_index, c.content, {score} AS score FROM chunks c JOIN documents d ON d.id = c.document_id"
+_SELECT = ("SELECT c.id, d.filename, c.page, c.chunk_index, c.content, {score} AS score, "
+           "COALESCE(c.chunk_index >= d.transitional_from, FALSE) FROM chunks c JOIN documents d ON d.id = c.document_id")
 
 
 def _in_scope(documents: list[int] | None) -> str:
@@ -151,8 +154,8 @@ def reciprocal_rank_fusion(result_lists: list[list[Hit]], k: int = RRF_K) -> lis
     return [Hit(**{**hits[cid].__dict__, "score": scores[cid]}) for cid in fused]
 
 
-def search(conn, query: str, query_embedding, k: int, mode: str = "vector", documents: list[int] | None = None) -> list[Hit]:
-    """Retrieve the top k chunks. `documents` limits the search to those document ids (None = all)."""
+def _ranked(conn, query: str, query_embedding, k: int, mode: str, documents: list[int] | None) -> list[Hit]:
+    """The top k chunks by relevance alone, transitional articles included."""
     if mode == "vector":
         # An article the question names is fetched whole, ahead of the semantic matches: similarity
         # alone may return only one chunk of a long article.
@@ -166,7 +169,27 @@ def search(conn, query: str, query_embedding, k: int, mode: str = "vector", docu
         candidates = k * CANDIDATE_MULTIPLIER
         # Both lists start with the articles the question names, so fusion cannot rank other chunks above them.
         return reciprocal_rank_fusion([
-            search(conn, query, query_embedding, candidates, "vector", documents),
+            _ranked(conn, query, query_embedding, candidates, "vector", documents),
             keyword_search(conn, query, candidates, documents),
         ])[:k]
     raise ValueError(f"Unknown search mode: {mode}")
+
+
+def search(conn, query: str, query_embedding, k: int, mode: str = "vector", documents: list[int] | None = None) -> list[Hit]:
+    """Retrieve the top k chunks. `documents` limits the search to those document ids (None = all).
+
+    Transitional articles come after all other chunks, unless the question asks about them."""
+    fetch = k
+    hits = _ranked(conn, query, query_embedding, fetch, mode, documents)
+    if asks_about_transitional(query):
+        return hits
+    # Even when fewer than `fetch` came back there may be more: an index scan limited to some documents
+    # returns only the ones of theirs among the ef_search nearest chunks.
+    while any(h.transitional for h in hits) and sum(not h.transitional for h in hits) < k and fetch < EF_SEARCH_MAX:
+        fetch *= CANDIDATE_MULTIPLIER
+        hits = _ranked(conn, query, query_embedding, fetch, mode, documents)
+    # An article the question names keeps a place, though the last one, when only an amending law has that number.
+    named = named_article_ids(query, hits)
+    kept = [h for h in hits if h.transitional and h.chunk_id in named]
+    ordinary = [h for h in hits if not h.transitional][:max(k - len(kept), 0)]
+    return (ordinary + kept + [h for h in hits if h.transitional and h.chunk_id not in named])[:k]

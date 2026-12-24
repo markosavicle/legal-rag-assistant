@@ -14,6 +14,7 @@ Each passage is labelled with its document. When passages come from several docu
 - If the question does not say which document or person it means, answer for each relevant document separately and name it.
 - If the documents disagree, say so. An annex (aneks) changes the contract it amends: give the annex's value as the one that applies, and mention the original.
 - If a contract gives an employee less than the law requires, say so.
+A passage labelled "transitional" is a transitional provision of an amending law, not the general rule: never present it as the general rule.
 If the question assumes something the passages contradict, correct it: lead with what the passages say, with its citation. This includes asking which article gives a right, number or duration that the passages set differently (the question says 10 days where the passages say at least 15): give the passages' value. That correction is an answer, not a refusal.
 If the passages do not mention what is asked about at all, that is not a correction: reply with the refusal sentence below, and do not offer related facts instead.
 When asked what an article regulates or says, summarise all of it: every rule in it, with its durations, deadlines and limits.
@@ -128,7 +129,7 @@ def match_script(question: str, answer: str) -> str:
 
 def format_source(hit: Hit) -> str:
     location = f", page {hit.page}" if hit.page else ""
-    return f"{hit.filename}{location}"
+    return f"{hit.filename}{location}{', transitional' if hit.transitional else ''}"
 
 
 def build_messages(question: str, hits: list[Hit]) -> list[dict]:

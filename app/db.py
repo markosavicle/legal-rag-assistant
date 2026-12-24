@@ -4,6 +4,7 @@ from pgvector.psycopg import register_vector
 from app.chunking import rebuild_text, text_hash
 from app.config import settings
 from app.stemmer import stem_text
+from app.transitional import backfill_transitional_start
 
 # pgvector's HNSW index supports at most 2000 dimensions; above that we fall back to exact search,
 # which is fast enough for thousands of chunks.
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS documents (
     filename    TEXT NOT NULL,
     file_hash   TEXT NOT NULL UNIQUE,       -- SHA-256 of the file, so the same file isn't indexed twice
     text_hash   TEXT,                       -- SHA-256 of the normalised text (app/chunking.text_hash)
+    transitional_from INT,                  -- chunk_index where amending laws' articles start (app/transitional.py)
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -153,6 +155,8 @@ def init_db() -> None:
         _add_stems(conn)
         conn.execute(SCHEMA)
         _add_text_hash(conn)
+        conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS transitional_from INT")
+        backfill_transitional_start(conn)
         if settings.embedding_dim <= HNSW_MAX_DIM:
             conn.execute(HNSW_INDEX)
 

@@ -23,6 +23,7 @@ from app.chunking import ARTICLE_HEADING, chunk_document, normalize, text_hash
 from app.config import settings
 from app.stemmer import stem_text
 from app.text import for_search, script
+from app.transitional import store_transitional_start
 
 SUPPORTED = {".pdf", ".docx", ".txt", ".md"}
 log = logging.getLogger("uvicorn.error")
@@ -237,6 +238,7 @@ def ingest_file(conn, path: Path, filename: str | None = None) -> dict:
                     for i, (chunk, page, search_text, emb) in enumerate(zip(chunks, pages, search_texts, embeddings))
                 ],
             )
+        store_transitional_start(conn, document_id, [c.text for c in chunks])
 
     return {
         "document_id": document_id,
