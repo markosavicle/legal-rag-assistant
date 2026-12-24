@@ -1,8 +1,11 @@
 import hashlib
+import io
 import logging
 import re
+import zlib
 from bisect import bisect_right
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
 from docx import Document as DocxDocument
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -10,6 +13,7 @@ from docx.oxml.ns import nsmap, qn
 from docx.oxml.parser import OxmlElement, parse_xml
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
+from lxml.etree import XMLSyntaxError
 from pypdf import PdfReader
 
 from app import llm
@@ -20,6 +24,8 @@ from app.text import for_search, script
 
 SUPPORTED = {".pdf", ".docx", ".txt", ".md"}
 log = logging.getLogger("uvicorn.error")
+# A DOCX is a zip: a small upload can unpack to gigabytes.
+MAX_DOCX_EXPANDED_BYTES = 200 * 1024 * 1024
 
 
 class DuplicateDocumentError(Exception):
@@ -93,8 +99,36 @@ def _inline_footnotes(doc) -> None:
         p.addnext(note)
 
 
+def _open_docx(path: Path):
+    # In memory: python-docx leaves a file it cannot read open, and Windows then cannot delete the temporary copy.
+    data = io.BytesIO(path.read_bytes())
+    try:
+        with ZipFile(data) as package:
+            if sum(entry.file_size for entry in package.infolist()) > MAX_DOCX_EXPANDED_BYTES:
+                raise ValueError(f"the DOCX unpacks to more than {MAX_DOCX_EXPANDED_BYTES // (1024 * 1024)} MB")
+            for entry in package.infolist():
+                _check_declared_size(package, entry)
+        return DocxDocument(data)
+    # RuntimeError: an encrypted entry or an unknown compression.
+    except (BadZipFile, zlib.error, EOFError, KeyError, RuntimeError, XMLSyntaxError) as e:
+        raise ValueError("the DOCX is corrupt or incomplete") from e
+
+
+def _check_declared_size(package: ZipFile, entry: ZipInfo) -> None:
+    """The zip directory can lie, and zipfile unpacks a whole entry before cutting it to the declared size."""
+    if entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED):  # the only ones DOCX allows; others unpack unbounded
+        raise BadZipFile("unexpected compression")
+    declared, entry.file_size = entry.file_size, MAX_DOCX_EXPANDED_BYTES + 1  # lets the read go past the declared size
+    actual = 0
+    with package.open(entry) as part:
+        while block := part.read(1024 * 1024):
+            actual += len(block)
+            if actual > declared:
+                raise BadZipFile("an entry is larger than declared")
+
+
 def _docx_text(path: Path) -> str:
-    doc = DocxDocument(path)
+    doc = _open_docx(path)
     _unwrap_controls(doc.element)
     _inline_footnotes(doc)
     headers, footers = {}, {}  # dicts as ordered sets: each distinct text once

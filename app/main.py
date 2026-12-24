@@ -22,6 +22,11 @@ Mode = Literal["vector", "keyword", "hybrid"]
 
 STATIC_DIR = Path(__file__).parent / "static"
 
+MAX_UPLOAD_BYTES = settings.max_upload_mb * 1024 * 1024
+# Room for the multipart boundaries and part headers around the file.
+MULTIPART_OVERHEAD_BYTES = 64 * 1024
+UPLOAD_TOO_LARGE = f"File too large: the limit is {settings.max_upload_mb} MB"
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -41,7 +46,35 @@ def require_api_key(request: Request, x_api_key: str | None = Header(None)) -> N
         raise HTTPException(401, "Missing or wrong API key (send it in the X-API-Key header)")
 
 
+class UploadLimitMiddleware:
+    """Stop an oversized POST /documents while it arrives: FastAPI stores the whole body before the endpoint runs."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != "/documents":
+            return await self.app(scope, receive, send)
+        limit = MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > limit:
+            return await JSONResponse({"detail": UPLOAD_TOO_LARGE}, 413)(scope, receive, send)
+        received = 0
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > limit:
+                # FastAPI re-raises an HTTPException from body parsing; any other exception would become a 400.
+                raise HTTPException(413, UPLOAD_TOO_LARGE)
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
 app = FastAPI(title="Legal RAG Assistant", lifespan=lifespan, dependencies=[Depends(require_api_key)])
+app.add_middleware(UploadLimitMiddleware)
 app.include_router(webhooks.router)
 
 
@@ -95,6 +128,8 @@ def upload_document(file: UploadFile):
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in SUPPORTED:
         raise HTTPException(400, f"Unsupported file type '{suffix}'. Supported: {sorted(SUPPORTED)}")
+    if (file.size or 0) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, UPLOAD_TOO_LARGE)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / f"upload{suffix}"
         with path.open("wb") as out:
