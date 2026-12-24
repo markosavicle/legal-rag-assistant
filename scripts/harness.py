@@ -13,7 +13,8 @@ Each line of the test set is one case:
 
 For every case the harness checks
 
-  retrieval   did search return the expected passage(s)? Hit, recall and MRR, for every search mode
+  retrieval   did search return the expected passage(s)? Hit@k and MRR at --k, and Recall@1/3/5 from a
+              search at depth 5 whatever --k is, for every search mode
   rules       deterministic: required / forbidden terms, abstention phrasing, citations that point
               at a passage containing the expected text, numbers that appear in no retrieved passage
   judge       an LLM compares the answer with the reference (correct?) and with the retrieved
@@ -22,6 +23,25 @@ For every case the harness checks
 A case passes when the judge says correct and, if it has an expected passage, the answer cites it.
 Failed cases get one root-cause category: missed_retrieval, hallucination, wrong_citation,
 false_abstention or incomplete_answer.
+
+Answer metrics, over all graded cases. "Abstains" means the refusal rule (rules.abstained), not the
+API's answered=False, which is also set for an answer that merely lacks a citation.
+
+  figure_citation_validity  share of claims (a cited sentence, or an uncited one) whose citations exist
+                            and whose figures all appear in a cited passage, its label or the question.
+                            Uncited sentences fail, except figure-free lead-ins ("...:"), statements
+                            that something is missing and lower-case continuations. Wording is not
+                            checked. Results saved without claim counts are left out and counted.
+  judge_faithfulness        answers the judge marks as grounded
+                            Both leave out pure refusals only: a partial answer with facts counts here,
+                            although the abstention metrics below still count it as abstaining.
+  abstention_recall         unanswerable cases that abstain
+  abstention_precision      abstentions that were on unanswerable cases
+  false_abstention_rate     answerable cases that abstain
+  abstention_accuracy       cases that abstain when unanswerable and answer when answerable
+
+A metric with nothing to divide by is "-" in the report and null in metrics.json, which --out writes
+next to report.md (with --retrieval-only it has no "answers" part).
 
 Usage:
   python -m scripts.harness eval/testset.jsonl --check          # validate the test set, no LLM calls
@@ -40,7 +60,7 @@ import openai
 
 from app import db, llm, rag
 from app.config import settings
-from app.rag import cited_numbers, is_refusal
+from app.rag import cited_numbers, is_pure_refusal, is_refusal
 from app.search import MODES, search
 from scripts.evaluate import comparable
 
@@ -199,6 +219,58 @@ def citation_checks(case: dict, answer: str, sources: list[dict]) -> dict:
     return {"cited": sorted(cited), "invalid": invalid, "uncited": not cited, "cites_expected": right}
 
 
+_CITATION_RUN = re.compile(rf"((?:\s*{rag.CITATION.pattern})+)")
+_LIST_MARKER = re.compile(r"(?m)^([ \t]*)(\d+)[.)]\s+")
+_MONTH = re.compile(r"(januar|februar|mart|april|maj|jun|jul|avgust|septemb|oktob|novemb|decemb)(a|u|ar|ra|ru)?\b")
+# shortcut: a line break or ".!?" before a non-lower-case, non-digit ends a sentence, so "d.o.o. Beograd"
+# or hard-wrapped text splits too; use a real sentence splitter if that shows up.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[^a-zčćšžđа-шђјљњћџ\d\s])|\n+")
+
+
+def strip_list_markers(text: str) -> str:
+    """Drop "1. ", "2) " at line starts, which are not figures. Only numbers that count up from 1
+    (per indent) and do not start a date: "30. juna" stays."""
+    following: dict[str, int] = {}
+
+    def drop(m: re.Match) -> str:
+        indent, n = m[1], int(m[2])
+        if n not in (1, following.get(indent)) or _MONTH.match(fold(text[m.end():m.end() + 20])):
+            return m[0]
+        following[indent] = n + 1
+        return ""
+
+    return _LIST_MARKER.sub(drop, text)
+
+
+def claim_checks(question: str, answer: str, sources: list[dict]) -> dict:
+    """Per claim: a sentence ending in citations is supported if the cited passages exist and every
+    figure in it is in one of them, its label or the question. An uncited sentence is unsupported."""
+    by_n = {s["n"]: s for s in sources}
+    text = strip_list_markers(answer)
+    supported = total = start = 0
+    for run in [*_CITATION_RUN.finditer(text), None]:
+        segment = text[start:run.start() if run else len(text)]
+        start = run.end() if run else len(text)
+        sentences = [x for x in _SENTENCE_END.split(strip_citations(segment)) if re.search(r"\w", x)]
+        cited = cited_numbers(run.group()) if run else set()
+        claim = sentences.pop() if run and sentences else ""
+        for sentence in sentences:
+            continuation = total and sentence.lstrip(" ,;.:-–—()*")[:1].islower()
+            if (numbers_in(sentence) or not (continuation or sentence.rstrip(" *_").endswith(":")
+                                             or is_refusal(sentence))):
+                total += 1
+        if not run:
+            continue
+        total += 1
+        if not cited <= set(by_n):
+            continue
+        known = numbers_in(question, with_words=True)
+        for n in cited:
+            known |= numbers_in(by_n[n]["text"], with_words=True) | numbers_in(by_n[n]["source"])
+        supported += numbers_in(claim) <= known
+    return {"supported": supported, "total": total}
+
+
 # ---------------------------------------------------------------------------------------------
 # Retrieval
 # ---------------------------------------------------------------------------------------------
@@ -219,6 +291,22 @@ def retrieval_scores(case: dict, hits) -> dict:
         "rr": 1 / min(found) if found else 0.0,
         "ranks": ranks,
     }
+
+
+CUTOFFS = (1, 3, 5)
+
+
+def retrieval_metrics(rows: list[dict]) -> dict:
+    """Mean Recall@1/3/5 and MRR over retrieval_scores() rows; "match" defaults to "all"."""
+    def recall(row: dict, k: int) -> float:
+        found = [bool(r and r <= k) for r in row["ranks"]]
+        return float(any(found)) if row.get("match") == "any" else sum(found) / len(found)
+
+    def mean(values: list[float]) -> float | None:
+        return sum(values) / len(values) if values else None
+
+    return {**{f"recall@{k}": mean([recall(r, k) for r in rows]) for k in CUTOFFS},
+            "mrr": mean([r["rr"] for r in rows])}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -314,7 +402,8 @@ def classify(result: dict) -> str | None:
 
 def regrade(result: dict, case: dict) -> dict:
     """Re-apply the rule checks to a saved result after the rules changed, without LLM calls.
-    Passages are not saved, so numbers-in-no-passage only drops numbers from the passage labels."""
+    Passages are not saved, so numbers-in-no-passage only drops numbers from the passage labels,
+    and "claims" keeps its saved counts."""
     answer = result["answer"]
     text = strip_citations(answer)
     rules = {**result["rules"],
@@ -343,6 +432,7 @@ def grade(case: dict, response: dict, retrieval: dict | None, verdict: dict) -> 
         "answer": answer, "reference": case["answer"],
         "sources": [{"n": s["n"], "source": s["source"], "chunk_id": s["chunk_id"]} for s in sources],
         "latency_ms": response["latency_ms"], "tokens": sum(response["usage"].values()),
+        "claims": claim_checks(case["question"], answer, sources),
     }
     result["failure"] = classify(result)
     return result
@@ -358,12 +448,57 @@ def pct(n: int, d: int) -> str:
 
 
 def retrieval_table(retrieval_by_mode: dict[str, list[dict]]) -> list[str]:
-    lines = ["| Mode | Hit@k | Recall@k | MRR |", "|---|---|---|---|"]
+    lines = ["| Mode | Hit@k | " + " | ".join(f"Recall@{k}" for k in CUTOFFS) + " | MRR |", "|---|---|---|---|---|---|"]
     for mode, rows in retrieval_by_mode.items():
-        n = len(rows)
-        lines.append(f"| {mode} | {sum(r['hit'] for r in rows) / n:.2f} | {sum(r['recall'] for r in rows) / n:.2f} "
-                     f"| {sum(r['rr'] for r in rows) / n:.2f} |")
+        values = [sum(r["hit"] for r in rows) / len(rows) if rows else None, *retrieval_metrics(rows).values()]
+        lines.append(f"| {mode} | " + " | ".join("-" if v is None else f"{v:.2f}" for v in values) + " |")
     return lines
+
+
+def answer_counts(results: list[dict]) -> dict:
+    """Claim, grounding and abstention counts; results saved before "claims" still work."""
+    # A partial answer matches the refusal rule but states facts, which must still be checked.
+    answered = [r for r in results if not is_pure_refusal(r["answer"])]
+    claims = [r["claims"] for r in answered if "claims" in r]
+    answerable = [r["rules"]["abstained"] for r in results if r["answer_expected"]]
+    unanswerable = [r["rules"]["abstained"] for r in results if not r["answer_expected"]]
+    return {
+        "claims_supported": sum(c["supported"] for c in claims), "claims": sum(c["total"] for c in claims),
+        "answers_without_claims": len(answered) - len(claims),
+        "grounded": sum(r["judge"]["grounded"] for r in answered), "factual_answers": len(answered),
+        "partial_abstentions": sum(r["rules"]["abstained"] for r in answered),
+        "answerable": len(answerable), "false_abstentions": sum(answerable),
+        "unanswerable": len(unanswerable), "abstentions": sum(unanswerable),
+    }
+
+
+def answer_ratios(c: dict) -> dict[str, tuple[int, int]]:
+    """Metric name -> (numerator, denominator) from answer_counts()."""
+    return {
+        "figure_citation_validity": (c["claims_supported"], c["claims"]),
+        "judge_faithfulness": (c["grounded"], c["factual_answers"]),
+        "abstention_recall": (c["abstentions"], c["unanswerable"]),
+        "abstention_precision": (c["abstentions"], c["abstentions"] + c["false_abstentions"]),
+        "false_abstention_rate": (c["false_abstentions"], c["answerable"]),
+        "abstention_accuracy": (c["abstentions"] + c["answerable"] - c["false_abstentions"],
+                                c["answerable"] + c["unanswerable"]),
+    }
+
+
+def build_metrics(meta: dict, cases: int, retrieval_by_mode: dict, results: list[dict] | None = None) -> dict:
+    """What metrics.json holds. Without results (--retrieval-only) there is no "answers" part."""
+    metrics = {"cases": cases, "mode": meta["mode"], "k": meta["k"],
+               "retrieval": {mode: retrieval_metrics(rows) for mode, rows in retrieval_by_mode.items()}}
+    if results is not None:
+        counts = answer_counts(results)
+        metrics |= {"model": meta["model"], "judge": meta["judge"], "counts": counts,
+                    "answers": {name: n / d if d else None for name, (n, d) in answer_ratios(counts).items()}}
+    return metrics
+
+
+def write_metrics(out: Path, metrics: dict) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
 
 def build_report(results: list[dict], retrieval_by_mode: dict[str, list[dict]], meta: dict) -> str:
@@ -380,10 +515,22 @@ def build_report(results: list[dict], retrieval_by_mode: dict[str, list[dict]], 
     agree = [r for r in rule_rows if r["rules"]["passed"] == r["judge"]["correct"]]
     ungrounded = [r for r in results if not r["judge"]["grounded"]]
     with_unsupported = [r for r in results if r["rules"]["unsupported_numbers"]]
+    counts = answer_counts(results)
+    ratios = {name: pct(*ratio) for name, ratio in answer_ratios(counts).items()}
+    if skipped := counts["answers_without_claims"]:
+        ratios["figure_citation_validity"] += f", {skipped} answers without claim counts skipped"
     lines += ["## Answers", "", "| Check | Result |", "|---|---|",
               f"| **Overall pass** (judge correct + right citation) | **{pct(sum(r['passed'] for r in results), len(results))}** |",
               f"| Answer accuracy (judge), answerable | {pct(sum(r['judge']['correct'] for r in answerable), len(answerable))} |",
               f"| Abstention (judge), unanswerable | {pct(sum(r['judge']['correct'] for r in unanswerable), len(unanswerable))} |",
+              f"| figure_citation_validity: claims with existing citations and cited figures (wording not checked) "
+              f"| {ratios['figure_citation_validity']} |",
+              f"| judge_faithfulness: answers, pure refusals aside, judged grounded | {ratios['judge_faithfulness']} |",
+              f"| Partial answers counted as abstaining below | {counts['partial_abstentions']} |",
+              f"| abstention_recall: unanswerable cases that abstain | {ratios['abstention_recall']} |",
+              f"| abstention_precision: abstentions on unanswerable cases | {ratios['abstention_precision']} |",
+              f"| false_abstention_rate: answerable cases that abstain | {ratios['false_abstention_rate']} |",
+              f"| abstention_accuracy | {ratios['abstention_accuracy']} |",
               f"| Cites the expected passage | {pct(sum(bool(r['citations']['cites_expected']) for r in cite_rows), len(cite_rows))} |",
               f"| Rule-based checks pass | {pct(sum(r['rules']['passed'] for r in rule_rows), len(rule_rows))} |",
               f"| Rules agree with judge | {pct(len(agree), len(rule_rows))} |",
@@ -458,6 +605,7 @@ def main() -> None:
     args = parser.parse_args()
     if (args.resume or args.regrade) and not args.out:
         sys.exit("--resume and --regrade need --out")
+    meta = {"mode": args.mode, "k": args.k, "model": settings.chat_model, "judge": args.judge_model or settings.chat_model}
 
     cases = load_cases(args.eval_file)
     if errors := validate_cases(cases):
@@ -480,9 +628,11 @@ def main() -> None:
         for mode in MODES:
             rows = []
             for c in (c for c in cases if c.get("expected")):
-                hits = search(conn, c["question"], embeddings[c["id"]], args.k, mode, scope_ids(c, ids_by_name))
-                scores = retrieval_scores(c, hits)
-                rows.append(scores)
+                query, scope = (conn, c["question"], embeddings[c["id"]]), scope_ids(c, ids_by_name)
+                # Separate searches, not slices: hybrid's candidate pool depends on k.
+                ranked = retrieval_scores(c, search(*query, max(CUTOFFS), mode, scope))
+                scores = retrieval_scores(c, search(*query, args.k, mode, scope)) if args.k != max(CUTOFFS) else ranked
+                rows.append({**scores, "ranks": ranked["ranks"], "match": c.get("match", "all")})
                 if mode == args.mode:
                     retrieval_default[c["id"]] = scores
             retrieval_by_mode[mode] = rows
@@ -491,6 +641,8 @@ def main() -> None:
             for c in cases:
                 if c["id"] in retrieval_default and not retrieval_default[c["id"]]["hit"]:
                     print(f"  miss ({args.mode}) {c['id']}: {c['question']}  ranks={retrieval_default[c['id']]['ranks']}")
+            if args.out:
+                write_metrics(args.out, build_metrics(meta, len(cases), retrieval_by_mode))
             return
 
         results_path = args.out / "results.json" if args.out else None
@@ -523,7 +675,6 @@ def main() -> None:
 
     if not results:
         sys.exit("No cases were graded.")
-    meta = {"mode": args.mode, "k": args.k, "model": settings.chat_model, "judge": args.judge_model or settings.chat_model}
     report = build_report(results, retrieval_by_mode, meta)
     if len(results) < len(cases):
         report = f"> Partial run: {len(results)} of {len(cases)} cases graded.\n\n" + report
@@ -532,7 +683,8 @@ def main() -> None:
         args.out.mkdir(parents=True, exist_ok=True)
         results_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
         (args.out / "report.md").write_text(report, encoding="utf-8")
-        print(f"Written {results_path} and {args.out / 'report.md'}")
+        write_metrics(args.out, build_metrics(meta, len(results), retrieval_by_mode, results))
+        print(f"Written {results_path}, {args.out / 'report.md'} and {args.out / 'metrics.json'}")
 
 
 if __name__ == "__main__":
