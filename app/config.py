@@ -51,6 +51,8 @@ class Settings:
         "RERANK", str(int(_env("RERANK_CANDIDATES", "0")) > 0)).lower() in ("true", "1", "yes"))
     # Passages retrieved for the model to choose from. 0 used to mean off; now it means the default.
     rerank_candidates: int = field(default_factory=lambda: int(_env("RERANK_CANDIDATES", "0")) or 30)
+    # Check every claim of an answer against its passages (app/grounding.py), at one extra chat call per answer.
+    grounding_check: bool = field(default_factory=lambda: _env("GROUNDING_CHECK", "false").lower() in ("true", "1", "yes"))
 
     # Largest file POST /documents accepts, in MB; it also caps the body of every other request.
     max_upload_mb: int = field(default_factory=lambda: _positive_int("MAX_UPLOAD_MB", "25"))

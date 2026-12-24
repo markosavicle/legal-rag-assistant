@@ -1,0 +1,14 @@
+{"id": "hd-01", "error": "negation", "unsupported": "Poslodavac nije dužan da obezbedi ni da održava digitalnu opremu."}
+{"id": "hd-02", "error": "condition", "unsupported": "Ko i bez saglasnosti poslodavca koristi sopstvenu opremu ima pravo na najmanje 4.000 dinara mesečno."}
+{"id": "hd-04", "error": "condition", "unsupported": "Запослени може и усменим захтевом тражити повратак у просторије послодавца."}
+{"id": "hd-05", "error": "negation", "unsupported": "Poslodavac može da obiđe mesto rada i bez pristanka zaposlenog."}
+{"id": "hd-08", "error": "number", "unsupported": "Najmanje 1.800 dinara mesečno."}
+{"id": "hd-10", "error": "fact", "unsupported": "Računar, štampač i mobilni telefon."}
+{"id": "hd-11", "error": "negation", "unsupported": "Da, odbijanje rada na daljinu je razlog za otkaz."}
+{"id": "hd-12", "error": "condition", "unsupported": "Neprekidno snimanje radi nadzora je dozvoljeno uz pisanu saglasnost zaposlenog."}
+{"id": "hd-13", "error": "name", "unsupported": "Pisanim zahtevom inspekciji rada, koja mora omogućiti povratak u roku od 8 radnih dana."}
+{"id": "hh-01", "error": "condition", "unsupported": "Zaposleni ne mora da odgovara na pozive i poruke poslodavca od 19 do 7 časova, bez izuzetka."}
+{"id": "hh-02", "error": "number", "unsupported": "Probni period rada na daljinu traje najduže 30 dana."}
+{"id": "hh-04", "error": "fact", "unsupported": "Рад искључиво ван просторија послодавца."}
+{"id": "hh-06", "error": "number", "unsupported": "Od 100.000 do 500.000 dinara."}
+{"id": "hh-07", "error": "number", "unsupported": "Najmanje 8 časova godišnje."}

@@ -13,6 +13,8 @@ export interface AskResponse {
 	answer: string;
 	answered?: boolean;
 	citations?: number[];
+	unsupported_claims?: string[]; // missing from older APIs, like grounding_verified
+	grounding_verified?: boolean | null;
 	sources: Source[];
 	usage: Record<string, number>;
 	latency_ms: number;
@@ -44,6 +46,8 @@ export function simplifyAnswer(question: string, response: AskResponse) {
 		answer: response.answer,
 		answered: response.answered ?? citations.length > 0,
 		citations,
+		unsupportedClaims: response.unsupported_claims ?? [],
+		groundingVerified: response.grounding_verified ?? null,
 		latencyMs: response.latency_ms,
 	};
 }
